@@ -267,12 +267,16 @@ Scaffold
 - Her kart: Thumbnail, dosya adı, boyut, Replace/Delete butonları
 - "Add New Image" butonu → file_picker → server'a upload
 - "New Folder" butonu → klasör adı dialogu → server'da oluşturma
-- Delete: Referans kontrolü → referanslıysa blokla, değilse onay al
+- Delete: önce içerik referansı (book/level/reward `asset_image`), sonra uygulama kodu referansı (`confirmAssetDelete`) — ikisinden biri varsa blokla, değilse onay al
+
+**Kod referansı koruması (Images / Audio / Icons — `asset_delete_guard.dart`):**
+Simgeler, sesler ve bazı görseller (ör. `images/seed/profile_icon_seed.webp`) hiçbir içerik JSON'unda değil, yalnızca mobil uygulamanın kodunda kullanılır; içerik referans kontrolü bunları göremiyordu ve silinince uygulamada kırık görsel/sessiz ses çıkıyordu. Silmeden önce `AssetServerClient.findCodeReferences()` sunucuya sorulur: kod kullanıyorsa "Cannot Delete" dialogu `dosya:satır` listesiyle çıkar ve silme yapılmaz (dosya Replace ile değiştirilmeli). Kontrol başarısız olursa onay dialogu "Could not check whether the app's code uses this file." uyarısını taşır.
 
 **Audio Tab (`audio_tab.dart`):**
 - Ses dosyaları listesi (filename, boyut, play/pause, Replace, Delete)
 - Browser audio playback (HTMLAudioElement via `package:web`)
 - "Add New Audio" butonu
+- Delete: kod referansı koruması (yukarıda)
 
 **Lottie Tab (`lottie_tab.dart`):**
 - İki bölüm: Root level (`lottie/`) ve Feedback (`lottie/feedback/`)
@@ -287,6 +291,7 @@ Scaffold
 **Icons Tab (`icons_tab.dart`):**
 - İkon grid (thumbnail, dosya adı, Replace/Delete)
 - "Add New Icon" butonu
+- Delete: kod referansı koruması (yukarıda)
 
 **Kullandığı provider'lar:**
 - `assetListProvider(path)` — Dizin listeleme (FutureProvider.family)

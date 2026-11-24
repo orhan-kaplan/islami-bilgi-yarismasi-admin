@@ -65,6 +65,24 @@ class FileEntry {
   }
 }
 
+/// A line of the app's own code that uses an asset (see
+/// [AssetServerClient.findCodeReferences]).
+class CodeReference {
+  /// Path relative to the app's project root, e.g. `lib/core/x.dart`.
+  final String file;
+  final int line;
+
+  const CodeReference({required this.file, required this.line});
+
+  factory CodeReference.fromJson(Map<String, dynamic> json) => CodeReference(
+        file: json['file'] as String,
+        line: json['line'] as int,
+      );
+
+  @override
+  String toString() => '$file:$line';
+}
+
 /// HTTP client for communicating with the Asset Server.
 ///
 /// All paths passed to methods are in API_Path format (relative to assets root,
@@ -150,6 +168,22 @@ class AssetServerClient {
     final uri = Uri.parse('$baseUrl/api/folders/$apiPath');
     final response = await _client.post(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
+  }
+
+  /// Lines of the app's code (`lib/**/*.dart`, `pubspec.yaml`) that use the
+  /// asset at [apiPath].
+  ///
+  /// Icons, sounds and some images are used only from code, which no content
+  /// reference check can see; deleting one breaks the app.
+  Future<List<CodeReference>> findCodeReferences(String apiPath) async {
+    final encoded = apiPath.split('/').map(Uri.encodeComponent).join('/');
+    final uri = Uri.parse('$baseUrl/api/code-references/$encoded');
+    final response = await _client.get(uri).timeout(_fileTimeout);
+    _throwIfNotOk(response);
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return (json['references'] as List<dynamic>)
+        .map((e) => CodeReference.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   /// Syncs the main project's pubspec.yaml with the current image directories.

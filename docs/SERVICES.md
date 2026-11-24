@@ -403,6 +403,7 @@ AssetServerClient({String baseUrl = 'http://localhost:8080', http.Client? client
 | `createFile(String, Uint8List)` | POST `/api/files/{path}` | Yeni dosya (409 if exists) |
 | `deleteFile(String)` | DELETE `/api/files/{path}` | Dosya sil |
 | `createFolder(String)` | POST `/api/folders/{path}` | Klasör oluştur |
+| `findCodeReferences(String)` | GET `/api/code-references/{path}` | Mobil app kodunda asset'i kullanan satırlar → `List<CodeReference>` (`file`, `line`) |
 | `syncPubspec()` | POST `/api/sync-pubspec` | `images/` altındaki dizinleri ana projenin pubspec.yaml'ına yazar |
 
 ### Hata Yönetimi

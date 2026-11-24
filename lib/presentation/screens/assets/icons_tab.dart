@@ -8,6 +8,7 @@ import '../../providers/asset_server_providers.dart';
 import '../../providers/connectivity_providers.dart';
 import '../../../core/constants/asset_server_config.dart';
 import 'asset_error_view.dart';
+import 'asset_delete_guard.dart';
 
 /// Icons tab for the Assets screen.
 ///
@@ -166,25 +167,13 @@ class _IconsTabState extends ConsumerState<IconsTab>
 
   Future<void> _deleteIcon(FileEntry entry) async {
     if (!mounted) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await confirmAssetDelete(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Icon'),
-        content: Text('Are you sure you want to delete ${entry.name}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      client: ref.read(assetServerClientProvider),
+      entry: entry,
+      title: 'Delete Icon',
     );
-
-    if (confirmed != true) return;
+    if (!confirmed) return;
 
     final client = ref.read(assetServerClientProvider);
     try {

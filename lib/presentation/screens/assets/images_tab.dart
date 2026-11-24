@@ -11,6 +11,7 @@ import '../../providers/connectivity_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../../core/constants/asset_server_config.dart';
 import 'asset_error_view.dart';
+import 'asset_delete_guard.dart';
 
 /// Natural sort comparison that handles numeric segments correctly.
 /// e.g. "level_2" < "level_10" (instead of alphabetic "level_10" < "level_2")
@@ -322,25 +323,13 @@ class _ImagesTabState extends ConsumerState<ImagesTab>
 
     // Confirm deletion for unreferenced files
     if (!mounted) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await confirmAssetDelete(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Image'),
-        content: Text('Are you sure you want to delete ${entry.name}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+      client: ref.read(assetServerClientProvider),
+      entry: entry,
+      title: 'Delete Image',
     );
-
-    if (confirmed != true) return;
+    if (!confirmed) return;
 
     final client = ref.read(assetServerClientProvider);
     try {

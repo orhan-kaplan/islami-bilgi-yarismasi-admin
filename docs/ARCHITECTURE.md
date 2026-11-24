@@ -176,6 +176,7 @@ cd server && dart run bin/server.dart --assets-root ../assets
 | DELETE | `/api/files/{path}` | Dosya sil |
 | GET | `/api/list/{path}` | Dizin listele |
 | POST | `/api/folders/{path}` | Klasör oluştur |
+| GET | `/api/code-references/{path}` | Mobil app'in `lib/**/*.dart` ve `pubspec.yaml` dosyalarında `{path}` asset'ini kullanan satırlar (`{"references": [{"file", "line"}]}`); salt okunur arama, asset silme koruması kullanır |
 | POST | `/api/sync-pubspec` | Mobil app'in `pubspec.yaml`'ını her `images/` alt dizinini kaydedecek şekilde yeniden yazar (klasör oluşturulduğunda admin tetikler) |
 | POST | `/api/preview` | Admin'den cihaz önizleme payload'ı (`PreviewData`) gönderir |
 | GET | `/api/preview` | Mobil app (debug/profile'da, 3sn'de bir) bekleyen önizlemeyi çeker |
