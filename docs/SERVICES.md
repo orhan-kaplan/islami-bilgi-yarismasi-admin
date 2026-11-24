@@ -94,12 +94,14 @@ List<ValidationIssue> validateAll(ContentState state)
 | 21 | Question ID unique (global) | Her soru pozitif ve TÜM kitaplar genelinde benzersiz bir `id` taşımalı; eksik ID de hatadır (mobil uygulama kullanıcı verisini ve içerik güncellemesini bu ID'ye bağlar) |
 | 22 | One reward per book | Aynı `unlock_book_id`'ye birden fazla ödül bağlanamaz (mobil kitap ödülünü tek satır bekleyerek okur) |
 
-### Warning-Level Kurallar (2 kural)
+### Warning-Level Kurallar (4 kural)
 
 | # | Kural | Açıklama |
 |---|-------|----------|
 | 1 | Empty explanation | Sorunun `explanation` alanı boş veya null |
 | 2 | Duplicate question_text | Whitespace normalize edildikten sonra aynı soru metni birden fazla yerde |
+| 3 | Level without questions | Sorusuz level uygulamada hiç tamamlanamaz; sonraki level'lar, sonraki kitap ve kitabın ödülü kilitli kalır |
+| 4 | Book without levels | Levelsiz kitap hiç tamamlanmış sayılmaz; serideki sonraki kitaplar kilitli kalır |
 
 ### ValidationIssue Yapısı
 

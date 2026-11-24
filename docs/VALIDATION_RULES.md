@@ -47,6 +47,8 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir.
 | 1 | Empty explanation | Sorunun `explanation` alanı null veya boş string | `content/book_1.json` | `$.levels[0].questions[1].explanation` |
 | 2 | Duplicate question_text | Whitespace normalize edildikten sonra (trim + collapse) aynı soru metni birden fazla yerde bulunuyor | `content/book_2.json` | `$.levels[1].questions[0].question_text` |
 | 3 | Missing asset file | `asset_image` (books/levels/rewards) sunucudaki dosya sisteminde bulunamıyor | ilgili dosya (`books.json`/`content/*.json`/`rewards.json`) | `$[0].asset_image` |
+| 4 | Level without questions | Level'ın hiç sorusu yok. Uygulamada "Soru bulunamadı." gösterir ve hiç tamamlanamaz: sonraki level'lar, sonraki kitap ve kitabın ödülü kilitli kalır. Yeni oluşturulan level soru eklenene kadar boş olduğu için hata değil uyarıdır | `content/book_1.json` | `$.levels[3].questions` |
+| 5 | Book without levels | Kitabın content dosyası boş. Kitap hiç tamamlanmış sayılmaz; serideki sonraki kitaplar kilitli kalır | `content/book_4.json` | `$.levels` |
 
 ### Missing asset file kontrolü — `ContentValidator`'ın dışında
 

@@ -72,6 +72,7 @@ class ContentValidator {
     // Warning-level checks
     _validateEmptyExplanation(state, issues);
     _validateDuplicateQuestionText(state, issues);
+    _validateEmptyLevelsAndBooks(state, issues);
 
     return issues;
   }
@@ -870,6 +871,44 @@ class ContentValidator {
             ));
           }
         }
+      }
+    }
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // 11.5  Levels without questions, books without levels
+  // ──────────────────────────────────────────────────────────────────
+  /// In the app, a level with no questions can never be completed, so the
+  /// next level, the next book and the book's reward never unlock; a book
+  /// with no levels never counts as completed and blocks the books after it.
+  ///
+  /// Warnings, not errors: a new level is empty until its questions are
+  /// added, and an error would block saving the whole content file meanwhile.
+  void _validateEmptyLevelsAndBooks(
+      ContentState state, List<ValidationIssue> issues) {
+    for (final book in state.books) {
+      final levels = state.contentFiles[book.contentFile];
+      if (levels == null) continue; // content_file existence reports this
+      final fileName = 'content/${book.contentFile}';
+      if (levels.isEmpty) {
+        issues.add(ValidationIssue(
+          severity: ValidationSeverity.warning,
+          sourceFile: fileName,
+          jsonPath: '\$.levels',
+          message: 'Book "${book.title}" has no levels: players can never '
+              'complete it, so the books after it in the series stay locked',
+        ));
+      }
+      for (var i = 0; i < levels.length; i++) {
+        if (levels[i].questions.isNotEmpty) continue;
+        issues.add(ValidationIssue(
+          severity: ValidationSeverity.warning,
+          sourceFile: fileName,
+          jsonPath: '\$.levels[$i].questions',
+          message: 'Level "${levels[i].title}" has no questions: it can never '
+              'be completed, so the levels after it, the next book and the '
+              "book's reward stay locked",
+        ));
       }
     }
   }
