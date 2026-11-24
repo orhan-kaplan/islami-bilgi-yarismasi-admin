@@ -113,7 +113,7 @@ class AssetServerClient {
 
   /// Read a file as raw bytes.
   Future<Uint8List> getFile(String apiPath) async {
-    final uri = Uri.parse('$baseUrl/api/files/$apiPath');
+    final uri = _uri('files', apiPath);
     final response = await _client.get(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
     return response.bodyBytes;
@@ -121,7 +121,7 @@ class AssetServerClient {
 
   /// Read a file as a UTF-8 string.
   Future<String> getFileAsString(String apiPath) async {
-    final uri = Uri.parse('$baseUrl/api/files/$apiPath');
+    final uri = _uri('files', apiPath);
     final response = await _client.get(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
     return response.body;
@@ -129,7 +129,7 @@ class AssetServerClient {
 
   /// List directory contents.
   Future<List<FileEntry>> listDirectory(String apiPath) async {
-    final uri = Uri.parse('$baseUrl/api/list/$apiPath');
+    final uri = _uri('list', apiPath);
     final response = await _client.get(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
     final list = jsonDecode(response.body) as List<dynamic>;
@@ -140,7 +140,7 @@ class AssetServerClient {
 
   /// Write or overwrite a file at the given path.
   Future<void> putFile(String apiPath, Uint8List bytes) async {
-    final uri = Uri.parse('$baseUrl/api/files/$apiPath');
+    final uri = _uri('files', apiPath);
     final response = await _client
         .put(uri, body: bytes, headers: _binaryHeaders)
         .timeout(_fileTimeout);
@@ -149,7 +149,7 @@ class AssetServerClient {
 
   /// Create a new file at the given path. Fails with 409 if it already exists.
   Future<void> createFile(String apiPath, Uint8List bytes) async {
-    final uri = Uri.parse('$baseUrl/api/files/$apiPath');
+    final uri = _uri('files', apiPath);
     final response = await _client
         .post(uri, body: bytes, headers: _binaryHeaders)
         .timeout(_fileTimeout);
@@ -158,14 +158,14 @@ class AssetServerClient {
 
   /// Delete a file at the given path.
   Future<void> deleteFile(String apiPath) async {
-    final uri = Uri.parse('$baseUrl/api/files/$apiPath');
+    final uri = _uri('files', apiPath);
     final response = await _client.delete(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
   }
 
   /// Create a directory at the given path.
   Future<void> createFolder(String apiPath) async {
-    final uri = Uri.parse('$baseUrl/api/folders/$apiPath');
+    final uri = _uri('folders', apiPath);
     final response = await _client.post(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
   }
@@ -176,8 +176,7 @@ class AssetServerClient {
   /// Icons, sounds and some images are used only from code, which no content
   /// reference check can see; deleting one breaks the app.
   Future<List<CodeReference>> findCodeReferences(String apiPath) async {
-    final encoded = apiPath.split('/').map(Uri.encodeComponent).join('/');
-    final uri = Uri.parse('$baseUrl/api/code-references/$encoded');
+    final uri = _uri('code-references', apiPath);
     final response = await _client.get(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
     final json = jsonDecode(response.body) as Map<String, dynamic>;
@@ -196,6 +195,18 @@ class AssetServerClient {
     final uri = Uri.parse('$baseUrl/api/sync-pubspec');
     final response = await _client.post(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
+  }
+
+  /// `$baseUrl/api/<route>/<apiPath>` with every path segment
+  /// percent-encoded.
+  ///
+  /// Interpolating [apiPath] as-is let a file name end the path early: "#"
+  /// started a fragment and "?" a query, so "a#1.png" addressed `a` and
+  /// "a.png#b.png" silently wrote `a.png`. The server decodes the path before
+  /// touching the file system.
+  Uri _uri(String route, String apiPath) {
+    final encoded = apiPath.split('/').map(Uri.encodeComponent).join('/');
+    return Uri.parse('$baseUrl/api/$route/$encoded');
   }
 
   /// Throws [AssetServerException] if the response status code is not 2xx.

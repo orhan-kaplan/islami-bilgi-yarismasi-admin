@@ -389,6 +389,8 @@ class BulkImportError {
 
 Yerel Asset Server ile HTTP iletişimi sağlar.
 
+**Yol kodlama**: `{path}` alan tüm metotlar (`files`, `list`, `folders`, `code-references`) URL'yi `_uri()` ile kurar — her yol parçası ayrı ayrı percent-encode edilir, `/` dizin ayırıcı kalır. Eskiden yol olduğu gibi eklendiği için dosya adındaki `#` fragment, `?` query başlatıyordu: `a#1.png` → `images/a`, `a.png#b.png` ise sessizce `a.png`'ye yazıyordu. Sunucu yolu dosya sistemine dokunmadan önce decode eder.
+
 ### Constructor
 
 ```dart

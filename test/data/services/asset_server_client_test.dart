@@ -340,4 +340,68 @@ void main() {
       });
     });
   });
+
+  // File names were interpolated into the URL unencoded, so "#" started a
+  // fragment and "?" a query: uploading "a#1.png" hit images/a, and
+  // "a.png#b.png" silently wrote images/a.png. Each segment is now
+  // percent-encoded; "/" still separates directories.
+  group('path encoding', () {
+    late List<http.Request> requests;
+    late AssetServerClient client;
+
+    setUp(() {
+      requests = [];
+      client = AssetServerClient(
+        baseUrl: 'http://localhost:8080',
+        client: MockClient((request) async {
+          requests.add(request);
+          if (request.url.path.startsWith('/api/list/')) {
+            return http.Response('[]', 200);
+          }
+          return http.Response('ok', 200);
+        }),
+      );
+    });
+
+    void expectSegments(List<String> segments) {
+      final url = requests.single.url;
+      expect(url.pathSegments, segments);
+      expect(url.hasFragment, isFalse);
+      expect(url.hasQuery, isFalse);
+    }
+
+    final bytes = Uint8List.fromList([1, 2, 3]);
+
+    test('putFile keeps "#" and "?" inside the file name', () async {
+      await client.putFile('images/rewards/a#1?.png', bytes);
+      expectSegments(['api', 'files', 'images', 'rewards', 'a#1?.png']);
+    });
+
+    test('createFile, getFile, deleteFile encode the same way', () async {
+      await client.createFile('icons/b#.png', bytes);
+      expectSegments(['api', 'files', 'icons', 'b#.png']);
+      requests.clear();
+      await client.getFile('icons/b#.png');
+      expectSegments(['api', 'files', 'icons', 'b#.png']);
+      requests.clear();
+      await client.getFileAsString('icons/b#.png');
+      expectSegments(['api', 'files', 'icons', 'b#.png']);
+      requests.clear();
+      await client.deleteFile('icons/b#.png');
+      expectSegments(['api', 'files', 'icons', 'b#.png']);
+    });
+
+    test('listDirectory and createFolder encode the same way', () async {
+      await client.listDirectory('images/x#y');
+      expectSegments(['api', 'list', 'images', 'x#y']);
+      requests.clear();
+      await client.createFolder('images/x#y');
+      expectSegments(['api', 'folders', 'images', 'x#y']);
+    });
+
+    test('a literal "%" is sent encoded, not as an escape', () async {
+      await client.putFile('images/100%.png', bytes);
+      expectSegments(['api', 'files', 'images', '100%.png']);
+    });
+  });
 }
