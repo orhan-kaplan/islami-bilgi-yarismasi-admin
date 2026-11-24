@@ -263,7 +263,7 @@ void main() {
 
   group('Property 2: Export ZIP Structure Matches Content File References', () {
     Glados(any.validExportableState, ExploreConfig(numRuns: 100)).test(
-      'ZIP contains exactly 4 top-level files plus content files matching book.contentFile',
+      'ZIP contains exactly 5 top-level files plus content files matching book.contentFile',
       (state) {
         // Export should succeed (state is valid)
         final zipBytes = exporter.exportZip(state);
@@ -279,6 +279,7 @@ void main() {
           'books.json',
           'rewards.json',
           'hadiths.json',
+          'id_counters.json',
         };
 
         // Expected content files: content/{book.contentFile} for each book
@@ -294,7 +295,7 @@ void main() {
           fileNames,
           equals(expectedFiles),
           reason:
-              'ZIP should contain exactly the 4 top-level files and '
+              'ZIP should contain exactly the 5 top-level files and '
               'content files for each book. '
               'Expected: $expectedFiles, Got: $fileNames',
         );
@@ -347,21 +348,22 @@ void main() {
     );
 
     Glados(any.validExportableState, ExploreConfig(numRuns: 100)).test(
-      'total file count in ZIP equals 4 + number of content files',
+      'total file count in ZIP equals 5 + number of content files',
       (state) {
         final zipBytes = exporter.exportZip(state);
 
         final archive = ZipDecoder().decodeBytes(zipBytes);
         final totalFiles = archive.files.where((f) => f.isFile).length;
 
-        // 4 top-level (series, books, rewards, hadiths) + content files
-        final expectedTotal = 4 + state.contentFiles.length;
+        // 5 top-level (series, books, rewards, hadiths, id_counters) +
+        // content files
+        final expectedTotal = 5 + state.contentFiles.length;
 
         expect(
           totalFiles,
           equals(expectedTotal),
           reason:
-              'ZIP should contain exactly 4 top-level + ${state.contentFiles.length} '
+              'ZIP should contain exactly 5 top-level + ${state.contentFiles.length} '
               'content files = $expectedTotal total. Got: $totalFiles',
         );
       },

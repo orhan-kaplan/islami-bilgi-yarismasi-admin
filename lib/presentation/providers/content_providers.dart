@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/book_model.dart';
 import '../../data/models/content_state.dart';
 import '../../data/models/hadith_model.dart';
+import '../../data/models/id_counters.dart';
 import '../../data/models/level_model.dart';
 import '../../data/models/question_model.dart';
 import '../../data/models/reward_model.dart';
@@ -263,15 +264,13 @@ class ContentNotifier extends StateNotifier<ContentState> {
 
   /// Adds a question to a level's question list within the specified content file.
   ///
-  /// The question gets [nextQuestionId] unless it already carries an id no
-  /// other question uses.
+  /// The question always gets a fresh [nextQuestionId]: an id it carries
+  /// (e.g. bulk JSON pasted from an older export) may belong to a deleted
+  /// question whose user data the mobile app still holds.
   void addQuestion(String contentFile, int levelId, QuestionModel question) {
     final currentLevels = state.contentFiles[contentFile];
     if (currentLevels == null) return;
-    final id = question.id;
-    if (id == null || id <= 0 || _questionIds(state).contains(id)) {
-      question = question.copyWith(id: nextQuestionId);
-    }
+    question = question.copyWith(id: nextQuestionId);
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
     updatedMap[contentFile] = currentLevels.map((l) {
       if (l.id == levelId) {
@@ -405,30 +404,31 @@ class ContentNotifier extends StateNotifier<ContentState> {
   // Auto-ID Generation
   // ---------------------------------------------------------------------------
 
-  /// Returns the next available series ID (max existing ID + 1, or 1 if empty).
-  int get nextSeriesId {
-    if (state.series.isEmpty) return 1;
-    return state.series.map((s) => s.id).reduce((a, b) => a > b ? a : b) + 1;
+  /// Every state change keeps [ContentState.idCounters] at or above both
+  /// the previous counters and the ids in the new content, so counters only
+  /// ever grow: deleting an item or undoing an add never frees its id.
+  @override
+  set state(ContentState value) {
+    super.state = value.copyWith(
+      idCounters: value.idCounters
+          .atLeast(super.state.idCounters)
+          .atLeast(value.usedIds),
+    );
   }
 
-  /// Returns the next available book ID (max existing ID + 1, or 1 if empty).
-  int get nextBookId {
-    if (state.books.isEmpty) return 1;
-    return state.books.map((b) => b.id).reduce((a, b) => a > b ? a : b) + 1;
-  }
+  /// Highest issued ids, including any still in content (a state passed to
+  /// the constructor bypasses the [state] setter).
+  IdCounters get _issued => state.idCounters.atLeast(state.usedIds);
 
-  /// Returns the next available question ID (max ID across ALL content files
-  /// + 1, or 1 if there is none).
-  int get nextQuestionId => _maxQuestionId(state) + 1;
+  /// Returns the next series ID: one above the highest ever issued.
+  int get nextSeriesId => _issued.series + 1;
 
-  static Iterable<int> _questionIds(ContentState s) => s.contentFiles.values
-      .expand((levels) => levels)
-      .expand((level) => level.questions)
-      .map((q) => q.id)
-      .whereType<int>();
+  /// Returns the next book ID: one above the highest ever issued.
+  int get nextBookId => _issued.book + 1;
 
-  static int _maxQuestionId(ContentState s) =>
-      _questionIds(s).fold(0, (max, id) => id > max ? id : max);
+  /// Returns the next question ID: one above the highest ever issued across
+  /// all content files.
+  int get nextQuestionId => _issued.question + 1;
 
   /// Gives every question that has no id the next free one, walking files in
   /// key order so the numbering is deterministic.
@@ -439,7 +439,7 @@ class ContentNotifier extends StateNotifier<ContentState> {
         .any((q) => q.id == null);
     if (!hasMissing) return s;
 
-    var next = _maxQuestionId(s) + 1;
+    var next = s.idCounters.atLeast(s.usedIds).question + 1;
     final numbered = <String, List<LevelModel>>{};
     for (final name in s.contentFiles.keys.toList()..sort()) {
       numbered[name] = [
@@ -456,14 +456,9 @@ class ContentNotifier extends StateNotifier<ContentState> {
     });
   }
 
-  /// Returns the next available level ID (max ID across ALL content files + 1,
-  /// or 1 if empty).
-  int get nextLevelId {
-    final allLevels =
-        state.contentFiles.values.expand((levels) => levels).toList();
-    if (allLevels.isEmpty) return 1;
-    return allLevels.map((l) => l.id).reduce((a, b) => a > b ? a : b) + 1;
-  }
+  /// Returns the next level ID: one above the highest ever issued across
+  /// ALL content files.
+  int get nextLevelId => _issued.level + 1;
 }
 
 // =============================================================================

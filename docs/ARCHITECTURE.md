@@ -85,6 +85,7 @@ core ← data ← presentation
 2. Server bağlantısı kurulur → autoLoadProvider tetiklenir
 3. GET /api/health → Server durumu doğrulanır
 4. GET /api/files/data/series.json, books.json, rewards.json, hadiths.json → Fetch
+   (+ opsiyonel data/id_counters.json; 404 ise sayaçlar içerikteki ID'lerden türetilir ve auto-save dosyayı yazar)
 5. GET /api/list/data/content → Content dosyaları listelenir
 6. GET /api/files/data/content/{file} → Her content dosyası fetch edilir
 7. JsonParser → Tüm veriler parse edilir

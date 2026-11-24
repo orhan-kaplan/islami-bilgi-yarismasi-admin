@@ -6,6 +6,7 @@ enum ContentChangeType {
   books,
   rewards,
   hadiths,
+  idCounters,
   contentFile,
 }
 
@@ -30,6 +31,8 @@ String getApiPathForChange(ContentChangeType type, {String? contentFileKey}) {
       return 'data/rewards.json';
     case ContentChangeType.hadiths:
       return 'data/hadiths.json';
+    case ContentChangeType.idCounters:
+      return 'data/id_counters.json';
     case ContentChangeType.contentFile:
       if (contentFileKey == null || contentFileKey.isEmpty) {
         throw ArgumentError(
@@ -62,6 +65,10 @@ List<String> getChangedFiles(ContentState previous, ContentState current) {
 
   if (current.hadiths != previous.hadiths) {
     changedPaths.add(getApiPathForChange(ContentChangeType.hadiths));
+  }
+
+  if (current.idCounters != previous.idCounters) {
+    changedPaths.add(getApiPathForChange(ContentChangeType.idCounters));
   }
 
   // Compare contentFiles: check all keys in both maps
@@ -106,6 +113,9 @@ ContentState mergeSavedFileIntoBaseline(
   }
   if (apiPath == getApiPathForChange(ContentChangeType.hadiths)) {
     return baseline.copyWith(hadiths: saved.hadiths);
+  }
+  if (apiPath == getApiPathForChange(ContentChangeType.idCounters)) {
+    return baseline.copyWith(idCounters: saved.idCounters);
   }
 
   const contentPrefix = 'data/content/';

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'book_model.dart';
 import 'hadith_model.dart';
+import 'id_counters.dart';
 import 'level_model.dart';
 import 'reward_model.dart';
 import 'series_model.dart';
@@ -17,13 +18,32 @@ class ContentState {
   final List<RewardModel> rewards;
   final List<HadithModel> hadiths;
 
+  /// Highest ids ever issued (`data/id_counters.json`); see [IdCounters].
+  final IdCounters idCounters;
+
   const ContentState({
     required this.series,
     required this.books,
     required this.contentFiles,
     required this.rewards,
     required this.hadiths,
+    this.idCounters = IdCounters.zero,
   });
+
+  /// Highest ids actually present in this state's content.
+  IdCounters get usedIds {
+    int maxOf(Iterable<int> ids) => ids.fold(0, (m, id) => id > m ? id : m);
+    final levels = contentFiles.values.expand((l) => l);
+    return IdCounters(
+      series: maxOf(series.map((s) => s.id)),
+      book: maxOf(books.map((b) => b.id)),
+      level: maxOf(levels.map((l) => l.id)),
+      question: maxOf(levels
+          .expand((l) => l.questions)
+          .map((q) => q.id)
+          .whereType<int>()),
+    );
+  }
 
   /// Creates an empty state with no content loaded.
   factory ContentState.empty() {
@@ -54,6 +74,7 @@ class ContentState {
     Map<String, List<LevelModel>>? contentFiles,
     List<RewardModel>? rewards,
     List<HadithModel>? hadiths,
+    IdCounters? idCounters,
   }) {
     return ContentState(
       series: series ?? this.series,
@@ -61,6 +82,7 @@ class ContentState {
       contentFiles: contentFiles ?? this.contentFiles,
       rewards: rewards ?? this.rewards,
       hadiths: hadiths ?? this.hadiths,
+      idCounters: idCounters ?? this.idCounters,
     );
   }
 
@@ -72,7 +94,8 @@ class ContentState {
         listEquals(other.books, books) &&
         mapEquals(other.contentFiles, contentFiles) &&
         listEquals(other.rewards, rewards) &&
-        listEquals(other.hadiths, hadiths);
+        listEquals(other.hadiths, hadiths) &&
+        other.idCounters == idCounters;
   }
 
   @override
@@ -90,6 +113,7 @@ class ContentState {
       ]),
       Object.hashAll(rewards),
       Object.hashAll(hadiths),
+      idCounters,
     );
   }
 

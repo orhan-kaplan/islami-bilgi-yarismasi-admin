@@ -8,6 +8,7 @@ import '../models/book_model.dart';
 import '../models/feedback_models.dart';
 import '../models/game_config_models.dart';
 import '../models/hadith_model.dart';
+import '../models/id_counters.dart';
 import '../models/level_model.dart';
 import '../models/reward_model.dart';
 import '../models/series_model.dart';
@@ -103,6 +104,8 @@ ContentState mergeImportedSlices(
     hadiths: providedFiles.contains('hadiths.json')
         ? imported.hadiths
         : current.hadiths,
+    // Counters only ever grow; an older archive must not lower them.
+    idCounters: imported.idCounters.atLeast(current.idCounters),
     contentFiles: imported.contentFiles.isEmpty
         ? current.contentFiles
         : {...current.contentFiles, ...imported.contentFiles},
@@ -171,6 +174,7 @@ class ZipImporter {
     List<RewardModel> rewards = [];
     List<HadithModel> hadiths = [];
     final Map<String, List<LevelModel>> contentFiles = {};
+    var idCounters = IdCounters.zero;
 
     // Expected top-level files
     const expectedFiles = ['series.json', 'books.json', 'rewards.json', 'hadiths.json'];
@@ -259,6 +263,20 @@ class ZipImporter {
       }
     }
 
+    // Optional: archives from before id counters existed have none.
+    if (fileMap.containsKey('id_counters.json')) {
+      try {
+        idCounters =
+            _parser.parseIdCounters(utf8.decode(fileMap['id_counters.json']!));
+      } on FormatException catch (e) {
+        issues.add(ImportIssue(
+          fileName: 'id_counters.json',
+          message: 'Parse error: ${e.message}',
+          severity: ImportIssueSeverity.error,
+        ));
+      }
+    }
+
     // Parse content files (under content/ directory)
     for (final entry in fileMap.entries) {
       if (entry.key.startsWith('content/') && entry.key.endsWith('.json')) {
@@ -284,6 +302,7 @@ class ZipImporter {
       contentFiles: contentFiles,
       rewards: rewards,
       hadiths: hadiths,
+      idCounters: idCounters,
     );
 
     return (state, issues);
@@ -433,6 +452,7 @@ class ZipImporter {
     List<RewardModel> rewards = [];
     List<HadithModel> hadiths = [];
     final Map<String, List<LevelModel>> contentFiles = {};
+    var idCounters = IdCounters.zero;
 
     for (final entry in files.entries) {
       final fileName = entry.key;
@@ -494,6 +514,16 @@ class ZipImporter {
             severity: ImportIssueSeverity.error,
           ));
         }
+      } else if (fileName == 'id_counters.json') {
+        try {
+          idCounters = _parser.parseIdCounters(utf8.decode(bytes));
+        } on FormatException catch (e) {
+          issues.add(ImportIssue(
+            fileName: fileName,
+            message: 'Parse error: ${e.message}',
+            severity: ImportIssueSeverity.error,
+          ));
+        }
       } else if (fileName == 'feedback.json' || fileName == 'game_config.json') {
         // Sidecars are handled by parseExtras / importAll, not ContentState.
       } else {
@@ -511,6 +541,7 @@ class ZipImporter {
       contentFiles: contentFiles,
       rewards: rewards,
       hadiths: hadiths,
+      idCounters: idCounters,
     );
 
     return (state, issues);

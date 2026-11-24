@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../models/book_model.dart';
 import '../models/hadith_model.dart';
+import '../models/id_counters.dart';
 import '../models/level_model.dart';
 import '../models/reward_model.dart';
 import '../models/series_model.dart';
@@ -141,5 +142,23 @@ class JsonParser {
     return decoded
         .map((item) => HadithModel.fromJson(item as Map<String, dynamic>))
         .toList();
+  }
+
+  /// Parses `id_counters.json` into [IdCounters].
+  ///
+  /// Throws [FormatException] on invalid JSON or a non-object root.
+  IdCounters parseIdCounters(String jsonString) {
+    final dynamic decoded;
+    try {
+      decoded = json.decode(jsonString);
+    } on FormatException catch (e) {
+      throw FormatException('Invalid JSON in id counters: ${e.message}');
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException(
+        'Invalid id counters: expected a JSON object',
+      );
+    }
+    return IdCounters.fromJson(decoded);
   }
 }

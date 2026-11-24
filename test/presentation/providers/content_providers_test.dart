@@ -35,7 +35,12 @@ void main() {
 
       notifier.importContent(newState);
 
-      expect(notifier.state, equals(newState));
+      // Every slice is replaced; the id counters are raised to the ids the
+      // new content uses (they never drop below an issued id).
+      expect(
+        notifier.state,
+        equals(newState.copyWith(idCounters: newState.usedIds)),
+      );
       expect(notifier.state.series.length, 1);
       expect(notifier.state.series.first.name, 'Test Series');
     });

@@ -134,7 +134,9 @@ void main() {
       addTearDown(container.dispose);
 
       container.read(contentStateProvider.notifier).importContent(initial);
-      container.read(savedBaselineProvider.notifier).state = initial;
+      // Disk already matches what was loaded, id counters included.
+      container.read(savedBaselineProvider.notifier).state =
+          container.read(contentStateProvider);
       return container;
     }
 
@@ -227,7 +229,9 @@ void main() {
       addTearDown(container.dispose);
 
       container.read(contentStateProvider.notifier).importContent(state);
-      container.read(savedBaselineProvider.notifier).state = state;
+      // Disk already matches what was loaded, id counters included.
+      container.read(savedBaselineProvider.notifier).state =
+          container.read(contentStateProvider);
       return container;
     }
 
@@ -375,7 +379,9 @@ void main() {
       addTearDown(container.dispose);
 
       container.read(contentStateProvider.notifier).importContent(initial);
-      container.read(savedBaselineProvider.notifier).state = initial;
+      // Disk already matches what was loaded, id counters included.
+      container.read(savedBaselineProvider.notifier).state =
+          container.read(contentStateProvider);
       return container;
     }
 

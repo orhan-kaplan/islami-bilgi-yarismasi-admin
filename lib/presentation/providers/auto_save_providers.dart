@@ -242,6 +242,8 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
       jsonString = _serializer.serializeRewards(contentState.rewards);
     } else if (apiPath == 'data/hadiths.json') {
       jsonString = _serializer.serializeHadiths(contentState.hadiths);
+    } else if (apiPath == 'data/id_counters.json') {
+      jsonString = _serializer.serializeIdCounters(contentState.idCounters);
     } else if (apiPath.startsWith('data/content/')) {
       final key = apiPath.replaceFirst('data/content/', '');
       final levels = contentState.contentFiles[key];

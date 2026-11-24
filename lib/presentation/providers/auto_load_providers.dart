@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/content_state.dart';
+import '../../data/models/id_counters.dart';
+import '../../data/services/asset_server_client.dart';
 import '../../data/services/json_parser.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
@@ -152,6 +154,17 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
       final rewards = parser.parseRewards(rewardsJson);
       final hadiths = parser.parseHadiths(hadithsJson);
 
+      // Optional: content written before id counters existed has no file;
+      // importContent then derives the counters from the ids in content and
+      // auto-save writes the file.
+      var idCounters = IdCounters.zero;
+      try {
+        idCounters = parser.parseIdCounters(
+            await client.getFileAsString('data/id_counters.json'));
+      } on AssetServerException catch (e) {
+        if (e.statusCode != 404) rethrow;
+      }
+
       // 4. List content directory and fetch all content files
       final contentEntries = await client.listDirectory('data/content');
       final contentFiles = <String, dynamic>{};
@@ -172,6 +185,7 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
         contentFiles: Map.from(contentFiles),
         rewards: rewards,
         hadiths: hadiths,
+        idCounters: idCounters,
       );
 
       // 6. Populate ContentState

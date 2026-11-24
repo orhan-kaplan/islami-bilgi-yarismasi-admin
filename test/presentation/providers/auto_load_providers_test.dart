@@ -54,6 +54,11 @@ const _contentFileJson = '''
 }
 ''';
 
+/// Matches the ids in the fixtures above, as a saved session leaves it.
+const _idCountersJson = '''
+{"last_series_id": 1, "last_book_id": 1, "last_level_id": 1, "last_question_id": 0}
+''';
+
 const _contentDirListing = '''
 [
   {"name": "book_1.json", "path": "data/content/book_1.json", "size": 100, "type": "file"}
@@ -106,6 +111,9 @@ void main() {
         }
         if (path == '/api/files/data/hadiths.json') {
           return http.Response(_hadithsJson, 200);
+        }
+        if (path == '/api/files/data/id_counters.json') {
+          return http.Response(_idCountersJson, 200);
         }
         if (path == '/api/list/data/content') {
           return http.Response(_contentDirListing, 200);
@@ -284,6 +292,9 @@ void main() {
         if (path == '/api/files/data/hadiths.json') {
           return http.Response(_hadithsJson, 200);
         }
+        if (path == '/api/files/data/id_counters.json') {
+          return http.Response(_idCountersJson, 200);
+        }
         if (path == '/api/list/data/content') {
           return http.Response(_contentDirListing, 200);
         }
@@ -378,6 +389,9 @@ void main() {
         if (path == '/api/files/data/hadiths.json') {
           return http.Response(_hadithsJson, 200);
         }
+        if (path == '/api/files/data/id_counters.json') {
+          return http.Response(_idCountersJson, 200);
+        }
         if (path == '/api/list/data/content') {
           return http.Response(_contentDirListing, 200);
         }
@@ -462,6 +476,9 @@ void main() {
         }
         if (path == '/api/files/data/hadiths.json') {
           return http.Response(_hadithsJson, 200);
+        }
+        if (path == '/api/files/data/id_counters.json') {
+          return http.Response(_idCountersJson, 200);
         }
         if (path == '/api/list/data/content') {
           return http.Response(_contentDirListing, 200);

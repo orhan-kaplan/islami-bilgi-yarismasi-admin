@@ -77,7 +77,7 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 
 | Kategori | Metot | Açıklama |
 |----------|-------|----------|
-| Import | `importContent(ContentState)` | Tüm state'i değiştirir; ID'si olmayan sorulara en yüksek mevcut ID'den sonrasını verir (dosya adı sırasıyla). Çağıran parse edilmiş ham state'i baseline yapar, böylece numaralanan dosyalar kaydedilmemiş görünür ve auto-save ID'leri diske yazar |
+| Import | `importContent(ContentState)` | Tüm state'i değiştirir; ID'si olmayan sorulara sayacın üstünden ID verir (dosya adı sırasıyla). Çağıran parse edilmiş ham state'i baseline yapar, böylece numaralanan dosyalar kaydedilmemiş görünür ve auto-save ID'leri diske yazar |
 | Series | `addSeries(SeriesModel)` | Yeni seri ekler |
 | Series | `updateSeries(SeriesModel)` | Seriyi günceller |
 | Series | `deleteSeries(int)` → `bool` | Siler (kitabı varsa bloklanır) |
@@ -90,7 +90,7 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 | Level | `updateLevel(String, LevelModel)` | Level'ı günceller |
 | Level | `deleteLevel(String, int)` | Level ve sorularını siler, kalanları 1..N yeniden numaralar (`level_order` boşluğu error olur ve dosyanın kaydını bloklardı) |
 | Level | `reorderLevels(String, List<int>)` | Level sıralaması |
-| Question | `addQuestion(String, int, QuestionModel)` | Yeni soru ekler; ID'si yoksa ya da başka soruda kullanılıyorsa `nextQuestionId` atanır |
+| Question | `addQuestion(String, int, QuestionModel)` | Yeni soru ekler; taşıdığı ID ne olursa olsun her zaman taze `nextQuestionId` atanır (eski bir export'tan yapıştırılan ID silinmiş bir soruya ait olabilir) |
 | Question | `updateQuestion(String, int, int, QuestionModel)` | Soruyu günceller; slot mevcut ID'sini korur (formlar ID'siz model üretir) |
 | Question | `deleteQuestion(String, int, int)` | Soruyu siler |
 | Reward | `addReward(RewardModel)` | Yeni ödül ekler |
@@ -99,10 +99,12 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 | Hadith | `addHadith(HadithModel)` | Yeni hadis ekler |
 | Hadith | `updateHadith(int, HadithModel)` | Hadisi günceller |
 | Hadith | `deleteHadith(int)` | Hadisi siler |
-| Auto-ID | `nextSeriesId` → `int` | Sonraki kullanılabilir seri ID |
-| Auto-ID | `nextBookId` → `int` | Sonraki kullanılabilir kitap ID |
-| Auto-ID | `nextLevelId` → `int` | Sonraki kullanılabilir level ID |
-| Auto-ID | `nextQuestionId` → `int` | Sonraki kullanılabilir soru ID (tüm content dosyaları genelinde max + 1) |
+| Auto-ID | `nextSeriesId` → `int` | Şimdiye kadar verilmiş en yüksek seri ID + 1 |
+| Auto-ID | `nextBookId` → `int` | Şimdiye kadar verilmiş en yüksek kitap ID + 1 |
+| Auto-ID | `nextLevelId` → `int` | Şimdiye kadar verilmiş en yüksek level ID + 1 |
+| Auto-ID | `nextQuestionId` → `int` | Şimdiye kadar verilmiş en yüksek soru ID + 1 |
+
+`state` setter'ı override edilmiştir: her atamada `idCounters`, önceki sayaçların ve yeni içerikteki ID'lerin maksimumuna çekilir. Sayaçlar yalnızca artar — silinen ya da undo ile geri alınan bir öğenin ID'si bir daha verilmez (ID tekrar verilirse mobil uygulama eski öğenin ilerlemesini/öğrendiklerini yenisine bağlardı). Sayaç değişince `getChangedFiles` `data/id_counters.json`'ı da kaydedilecekler arasına koyar.
 
 ---
 

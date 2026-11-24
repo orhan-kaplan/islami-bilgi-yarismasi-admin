@@ -184,6 +184,7 @@ Tüm içeriği bir arada tutan aggregate state sınıfı. Admin aracının tek v
 | `contentFiles` | `Map<String, List<LevelModel>>` | Dosya adı → level listesi |
 | `rewards` | `List<RewardModel>` | Tüm ödüller |
 | `hadiths` | `List<HadithModel>` | Tüm hadisler |
+| `idCounters` | `IdCounters` | Şimdiye kadar verilmiş en yüksek ID'ler (`data/id_counters.json`); varsayılan `IdCounters.zero` |
 
 ### Factory Metotlar
 
@@ -192,6 +193,25 @@ Tüm içeriği bir arada tutan aggregate state sınıfı. Admin aracının tek v
 ### Metotlar
 
 - `copyWith(...)` — İmmutable güncelleme
+- `usedIds` → `IdCounters` — İçerikte gerçekten bulunan en yüksek seri/kitap/level/soru ID'leri
+
+---
+
+## IdCounters
+
+**Dosya**: `id_counters.dart`
+**JSON Dosyası**: `data/id_counters.json`
+
+Her varlık için **şimdiye kadar verilmiş** en yüksek ID. Mobil uygulama ilerleme, istatistik, öğrendiklerim ve favorileri level/soru ID'siyle tutar ve içeriği kurulu veritabanlarına ID ile senkronize eder; silinen bir öğenin ID'si yeniden verilirse eski öğenin kullanıcı verisi yenisine geçer. Bu yüzden yeni ID'ler her zaman sayacın üstünden verilir ve sayaçlar **asla düşmez** (silme ve undo dahil). Mobil uygulama bu dosyayı okumaz.
+
+| Alan | JSON Key |
+|------|----------|
+| `series` | `last_series_id` |
+| `book` | `last_book_id` |
+| `level` | `last_level_id` |
+| `question` | `last_question_id` |
+
+- `atLeast(IdCounters)` — alan bazında maksimum
 
 ---
 

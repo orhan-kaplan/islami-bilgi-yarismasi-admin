@@ -112,6 +112,10 @@ class ZipExporter {
     archive.add(ArchiveFile.string('books.json', booksJson));
     archive.add(ArchiveFile.string('rewards.json', rewardsJson));
     archive.add(ArchiveFile.string('hadiths.json', hadithsJson));
+    archive.add(ArchiveFile.string(
+      'id_counters.json',
+      _serializer.serializeIdCounters(state.idCounters),
+    ));
 
     // Add content files
     for (final entry in state.contentFiles.entries) {

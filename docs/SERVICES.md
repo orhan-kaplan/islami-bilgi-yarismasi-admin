@@ -18,6 +18,7 @@ Ham JSON string'lerini veri modellerine dönüştürür.
 | `parseContentFile(String)` | JSON string | `List<LevelModel>` | `{"levels": [...]}` object |
 | `parseRewards(String)` | JSON string | `List<RewardModel>` | JSON array |
 | `parseHadiths(String)` | JSON string | `List<HadithModel>` | JSON array |
+| `parseIdCounters(String)` | JSON string | `IdCounters` | JSON object (`id_counters.json`) |
 
 ### Hata Yönetimi
 
@@ -43,6 +44,7 @@ Veri modellerini JSON string'lerine dönüştürür. Ana uygulamanın beklediği
 | `serializeContentFile(List<LevelModel>)` | Level listesi | `{"levels": [...]}` object |
 | `serializeRewards(List<RewardModel>)` | Ödül listesi | JSON array |
 | `serializeHadiths(List<HadithModel>)` | Hadis listesi | JSON array |
+| `serializeIdCounters(IdCounters)` | ID sayaçları | JSON object |
 
 ### Çıktı Özellikleri
 
@@ -144,6 +146,7 @@ ZIP içindeki dosya yolları normalize edilir:
 | `books.json` | `parseBooks` |
 | `rewards.json` | `parseRewards` |
 | `hadiths.json` | `parseHadiths` |
+| `id_counters.json` | `parseIdCounters` (opsiyonel; eksikse uyarı yok) |
 | `book_*.json` (regex) | `parseContentFile` |
 | Diğer | Warning: "Unrecognized filename" |
 
@@ -193,11 +196,14 @@ Uint8List exportZip(
 ├── books.json
 ├── rewards.json
 ├── hadiths.json
+├── id_counters.json
 └── content/
     ├── book_1.json
     ├── book_2.json
     └── ...
 ```
+
+`mergeImportedSlices` sayaçları düşürmez: `imported.idCounters.atLeast(current.idCounters)`.
 
 ### ValidationBlockedExportException
 
