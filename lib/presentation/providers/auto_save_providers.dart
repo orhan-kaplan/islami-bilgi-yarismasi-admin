@@ -88,6 +88,15 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
       if (previous == null) return;
       _onContentChanged(previous, next);
     });
+
+    // Anything that already differs from the saved baseline when listening
+    // starts never produces a change event. Load-time fixes land here:
+    // importContent numbers id-less questions while the baseline keeps the
+    // files as read, and those ids must reach disk.
+    final baseline = _ref.read(savedBaselineProvider);
+    if (baseline != null) {
+      _onContentChanged(baseline, _ref.read(contentStateProvider));
+    }
   }
 
   /// Determines which files changed and schedules debounced saves.

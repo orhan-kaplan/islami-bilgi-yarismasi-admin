@@ -8,6 +8,7 @@ import 'package:islami_bilgi_yarismasi_admin/data/models/reward_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/series_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/services/content_validator.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/services/save_gating.dart';
+import '../../helpers/question_ids.dart';
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
@@ -123,10 +124,10 @@ List<QuestionModel> _tenQuestions() {
 final _validator = ContentValidator();
 
 List<ValidationIssue> _errors(ContentState state) =>
-    _validator.validateAll(state).where((i) => i.severity == ValidationSeverity.error).toList();
+    _validator.validateAll(withQuestionIds(state)).where((i) => i.severity == ValidationSeverity.error).toList();
 
 List<ValidationIssue> _warnings(ContentState state) =>
-    _validator.validateAll(state).where((i) => i.severity == ValidationSeverity.warning).toList();
+    _validator.validateAll(withQuestionIds(state)).where((i) => i.severity == ValidationSeverity.warning).toList();
 
 // ─── Tests ──────────────────────────────────────────────────────────
 

@@ -9,6 +9,7 @@ import 'package:islami_bilgi_yarismasi_admin/data/models/question_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/reward_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/series_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/services/zip_exporter.dart';
+import '../../helpers/question_ids.dart';
 
 /// Generates a valid [ContentState] that passes all validation rules.
 ///
@@ -140,13 +141,13 @@ extension ValidContentStateGenerators on Any {
             ),
           ];
 
-          return ContentState(
+          return withQuestionIds(ContentState(
             series: series,
             books: books,
             contentFiles: contentFiles,
             rewards: rewards,
             hadiths: hadiths,
-          );
+          ));
         },
       );
 
@@ -242,13 +243,13 @@ extension ValidContentStateGenerators on Any {
             ),
           ];
 
-          return ContentState(
+          return withQuestionIds(ContentState(
             series: series,
             books: books,
             contentFiles: contentFiles,
             rewards: rewards,
             hadiths: hadiths,
-          );
+          ));
         },
       );
 }

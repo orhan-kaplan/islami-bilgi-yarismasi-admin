@@ -14,10 +14,11 @@ import 'package:islami_bilgi_yarismasi_admin/data/models/game_config_models.dart
 import 'package:islami_bilgi_yarismasi_admin/data/services/zip_exporter.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/services/zip_importer.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/services/content_validator.dart';
+import '../../helpers/question_ids.dart';
 
 /// Creates a valid ContentState that passes all validation rules.
 ContentState _createValidState() {
-  return ContentState(
+  return withQuestionIds(ContentState(
     series: [
       const SeriesModel(
         id: 1,
@@ -79,12 +80,12 @@ ContentState _createValidState() {
         source: 'Buhari, İlim, 11',
       ),
     ],
-  );
+  ));
 }
 
 /// Creates a valid state with multiple books/content files.
 ContentState _createMultiBookState() {
-  return ContentState(
+  return withQuestionIds(ContentState(
     series: [
       const SeriesModel(
         id: 1,
@@ -185,7 +186,7 @@ ContentState _createMultiBookState() {
         source: 'Buhari, İlim, 11',
       ),
     ],
-  );
+  ));
 }
 
 void main() {
@@ -248,7 +249,7 @@ void main() {
 
     test('warnings do NOT block export', () {
       // Create a state that has warnings (< 10 questions) but no errors
-      const stateWithWarnings = ContentState(
+      final stateWithWarnings = withQuestionIds(const ContentState(
         series: [
           SeriesModel(
             id: 1,
@@ -318,7 +319,7 @@ void main() {
         },
         rewards: [],
         hadiths: [],
-      );
+      ));
 
       // Verify there ARE warnings
       final issues = ContentValidator().validateAll(stateWithWarnings);

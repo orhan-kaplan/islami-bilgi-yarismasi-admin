@@ -77,7 +77,7 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 
 | Kategori | Metot | Açıklama |
 |----------|-------|----------|
-| Import | `importContent(ContentState)` | Tüm state'i değiştirir |
+| Import | `importContent(ContentState)` | Tüm state'i değiştirir; ID'si olmayan sorulara en yüksek mevcut ID'den sonrasını verir (dosya adı sırasıyla). Çağıran parse edilmiş ham state'i baseline yapar, böylece numaralanan dosyalar kaydedilmemiş görünür ve auto-save ID'leri diske yazar |
 | Series | `addSeries(SeriesModel)` | Yeni seri ekler |
 | Series | `updateSeries(SeriesModel)` | Seriyi günceller |
 | Series | `deleteSeries(int)` → `bool` | Siler (kitabı varsa bloklanır) |
@@ -90,8 +90,8 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 | Level | `updateLevel(String, LevelModel)` | Level'ı günceller |
 | Level | `deleteLevel(String, int)` | Level ve sorularını siler, kalanları 1..N yeniden numaralar (`level_order` boşluğu error olur ve dosyanın kaydını bloklardı) |
 | Level | `reorderLevels(String, List<int>)` | Level sıralaması |
-| Question | `addQuestion(String, int, QuestionModel)` | Yeni soru ekler |
-| Question | `updateQuestion(String, int, int, QuestionModel)` | Soruyu günceller |
+| Question | `addQuestion(String, int, QuestionModel)` | Yeni soru ekler; ID'si yoksa ya da başka soruda kullanılıyorsa `nextQuestionId` atanır |
+| Question | `updateQuestion(String, int, int, QuestionModel)` | Soruyu günceller; slot mevcut ID'sini korur (formlar ID'siz model üretir) |
 | Question | `deleteQuestion(String, int, int)` | Soruyu siler |
 | Reward | `addReward(RewardModel)` | Yeni ödül ekler |
 | Reward | `updateReward(int, RewardModel)` | Ödülü günceller |
@@ -102,6 +102,7 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 | Auto-ID | `nextSeriesId` → `int` | Sonraki kullanılabilir seri ID |
 | Auto-ID | `nextBookId` → `int` | Sonraki kullanılabilir kitap ID |
 | Auto-ID | `nextLevelId` → `int` | Sonraki kullanılabilir level ID |
+| Auto-ID | `nextQuestionId` → `int` | Sonraki kullanılabilir soru ID (tüm content dosyaları genelinde max + 1) |
 
 ---
 
@@ -341,7 +342,7 @@ if (restored != null) {
 - **Tip**: `StateNotifierProvider<AutoSaveController, SaveStatus>`
 - **Dosya**: `auto_save_providers.dart`
 - **Bağımlılık**: `autoLoadCompleteProvider`, `isServerConnectedProvider`, `contentStateProvider`, `assetServerClientProvider`, `savedBaselineProvider`, `validationResultsProvider`
-- **Açıklama**: ContentState değişikliklerini dinler, per-file 2s debounce ile server'a kaydeder. Status: `idle`, `saving`, `saved`, `error`. `AdminApp` tarafından eager `watch` edilir; aksi halde notifier oluşmaz ve kayıt yapılmaz. Başarılı PUT sonrası `savedBaselineProvider` yalnızca ilgili dosya dilimiyle güncellenir. `feedbackAutoSaveProvider` ve `gameConfigAutoSaveProvider` aynı şekilde `AdminApp`'te eager initialize edilir.
+- **Açıklama**: ContentState değişikliklerini dinler, per-file 2s debounce ile server'a kaydeder. Status: `idle`, `saving`, `saved`, `error`. `AdminApp` tarafından eager `watch` edilir; aksi halde notifier oluşmaz ve kayıt yapılmaz. Başarılı PUT sonrası `savedBaselineProvider` yalnızca ilgili dosya dilimiyle güncellenir. Dinlemeye başladığı anda baseline'dan zaten farklı olan dosyaları da kuyruğa alır — bunlar hiçbir değişiklik olayı üretmez (ör. yüklemede `importContent`'in numaraladığı soru ID'leri). `feedbackAutoSaveProvider` ve `gameConfigAutoSaveProvider` aynı şekilde `AdminApp`'te eager initialize edilir.
 
 ### `gameConfigProvider` / `gameConfigLoadProvider` / `gameConfigAutoSaveProvider`
 - **Dosya**: `game_config_providers.dart`, `game_config_auto_save_providers.dart`

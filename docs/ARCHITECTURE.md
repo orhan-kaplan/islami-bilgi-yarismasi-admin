@@ -88,8 +88,9 @@ core ← data ← presentation
 5. GET /api/list/data/content → Content dosyaları listelenir
 6. GET /api/files/data/content/{file} → Her content dosyası fetch edilir
 7. JsonParser → Tüm veriler parse edilir
-8. ContentNotifier.importContent() → ContentState güncellenir
-9. savedBaselineProvider → Yüklenen state baseline olarak kaydedilir
+8. ContentNotifier.importContent() → ContentState güncellenir; ID'si olmayan sorulara ID atanır
+9. savedBaselineProvider → Yüklenen (ham) state baseline olarak kaydedilir; ID atanan dosyalar
+   baseline'dan farklı kalır ve AutoSaveController dinlemeye başlarken bunları diske yazar
 10. HistoryNotifier.clear() → Undo/redo geçmişi temizlenir
 ```
 

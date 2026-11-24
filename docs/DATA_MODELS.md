@@ -96,6 +96,7 @@ Bir quiz sorusunu temsil eder. 4 soru tipi desteklenir: `multiple_choice`, `true
 
 | Alan | Tip | JSON Key | Açıklama |
 |------|-----|----------|----------|
+| `id` | `int?` | `id` | Sabit, tüm kitaplar genelinde benzersiz soru ID'si. Mobil uygulama öğrendiklerim/favoriler/yedekleri bu ID ile tutar ve yüklü veritabanlarını içerik güncellemesinde bu ID ile yerinde günceller — mevcut bir sorunun ID'si **asla değişmemeli**. `null` yalnızca henüz state'e eklenmemiş soruda olur; `ContentNotifier` ekleme/import sırasında atar. `null` ise `toJson` anahtarı yazmaz |
 | `questionText` | `String` | `question_text` | Soru metni |
 | `optionA` | `String` | `option_a` | A şıkkı |
 | `optionB` | `String` | `option_b` | B şıkkı |

@@ -3,6 +3,13 @@
 /// Maps to question entries inside `content/book_X.json` with snake_case JSON keys.
 /// Supports four question types: `multiple_choice`, `true_false`, `matching`, `sorting`.
 class QuestionModel {
+  /// Stable, globally unique question id (`id` in JSON).
+  ///
+  /// The mobile app keys learned items, favorites and backups by it and
+  /// updates installed databases in place by it, so it must never change for
+  /// an existing question. `null` only for a question that has not been added
+  /// to the content state yet: [ContentNotifier] assigns ids on add/import.
+  final int? id;
   final String questionText;
   final String optionA;
   final String optionB;
@@ -13,6 +20,7 @@ class QuestionModel {
   final String type;
 
   const QuestionModel({
+    this.id,
     required this.questionText,
     required this.optionA,
     required this.optionB,
@@ -25,6 +33,7 @@ class QuestionModel {
 
   factory QuestionModel.fromJson(Map<String, dynamic> json) {
     return QuestionModel(
+      id: json['id'] as int?,
       questionText: json['question_text'] as String,
       optionA: json['option_a'] as String,
       optionB: json['option_b'] as String,
@@ -38,6 +47,7 @@ class QuestionModel {
 
   Map<String, dynamic> toJson() {
     return {
+      if (id != null) 'id': id,
       'question_text': questionText,
       'option_a': optionA,
       'option_b': optionB,
@@ -50,6 +60,7 @@ class QuestionModel {
   }
 
   QuestionModel copyWith({
+    int? id,
     String? questionText,
     String? optionA,
     String? optionB,
@@ -60,6 +71,7 @@ class QuestionModel {
     String? type,
   }) {
     return QuestionModel(
+      id: id ?? this.id,
       questionText: questionText ?? this.questionText,
       optionA: optionA ?? this.optionA,
       optionB: optionB ?? this.optionB,
@@ -75,6 +87,7 @@ class QuestionModel {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is QuestionModel &&
+        other.id == id &&
         other.questionText == questionText &&
         other.optionA == optionA &&
         other.optionB == optionB &&
@@ -88,6 +101,7 @@ class QuestionModel {
   @override
   int get hashCode {
     return Object.hash(
+      id,
       questionText,
       optionA,
       optionB,
@@ -101,7 +115,7 @@ class QuestionModel {
 
   @override
   String toString() {
-    return 'QuestionModel(questionText: $questionText, optionA: $optionA, '
+    return 'QuestionModel(id: $id, questionText: $questionText, optionA: $optionA, '
         'optionB: $optionB, optionC: $optionC, optionD: $optionD, '
         'correctOption: $correctOption, explanation: $explanation, type: $type)';
   }

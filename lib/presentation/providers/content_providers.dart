@@ -19,8 +19,13 @@ class ContentNotifier extends StateNotifier<ContentState> {
   // ---------------------------------------------------------------------------
 
   /// Replaces the entire state with a new imported state.
+  ///
+  /// Questions without an id get one here (after the highest existing id).
+  /// Callers keep the parsed state as the saved baseline, so the files whose
+  /// questions were numbered show up as unsaved and auto-save writes the ids
+  /// back to disk.
   void importContent(ContentState newState) {
-    state = newState;
+    state = _withQuestionIds(newState);
   }
 
   // ---------------------------------------------------------------------------
@@ -257,9 +262,16 @@ class ContentNotifier extends StateNotifier<ContentState> {
   // ---------------------------------------------------------------------------
 
   /// Adds a question to a level's question list within the specified content file.
+  ///
+  /// The question gets [nextQuestionId] unless it already carries an id no
+  /// other question uses.
   void addQuestion(String contentFile, int levelId, QuestionModel question) {
     final currentLevels = state.contentFiles[contentFile];
     if (currentLevels == null) return;
+    final id = question.id;
+    if (id == null || id <= 0 || _questionIds(state).contains(id)) {
+      question = question.copyWith(id: nextQuestionId);
+    }
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
     updatedMap[contentFile] = currentLevels.map((l) {
       if (l.id == levelId) {
@@ -271,6 +283,10 @@ class ContentNotifier extends StateNotifier<ContentState> {
   }
 
   /// Updates a question at the specified index within a level.
+  ///
+  /// The slot keeps its existing id: forms build a fresh model without one,
+  /// and a changed id would detach the question from everything the mobile
+  /// app stored against it.
   void updateQuestion(
       String contentFile, int levelId, int questionIndex, QuestionModel updated) {
     final currentLevels = state.contentFiles[contentFile];
@@ -280,7 +296,10 @@ class ContentNotifier extends StateNotifier<ContentState> {
       if (l.id == levelId) {
         final newQuestions = List<QuestionModel>.from(l.questions);
         if (questionIndex >= 0 && questionIndex < newQuestions.length) {
-          newQuestions[questionIndex] = updated;
+          final existingId = newQuestions[questionIndex].id;
+          newQuestions[questionIndex] = existingId == null
+              ? updated
+              : updated.copyWith(id: existingId);
         }
         return l.copyWith(questions: newQuestions);
       }
@@ -396,6 +415,45 @@ class ContentNotifier extends StateNotifier<ContentState> {
   int get nextBookId {
     if (state.books.isEmpty) return 1;
     return state.books.map((b) => b.id).reduce((a, b) => a > b ? a : b) + 1;
+  }
+
+  /// Returns the next available question ID (max ID across ALL content files
+  /// + 1, or 1 if there is none).
+  int get nextQuestionId => _maxQuestionId(state) + 1;
+
+  static Iterable<int> _questionIds(ContentState s) => s.contentFiles.values
+      .expand((levels) => levels)
+      .expand((level) => level.questions)
+      .map((q) => q.id)
+      .whereType<int>();
+
+  static int _maxQuestionId(ContentState s) =>
+      _questionIds(s).fold(0, (max, id) => id > max ? id : max);
+
+  /// Gives every question that has no id the next free one, walking files in
+  /// key order so the numbering is deterministic.
+  static ContentState _withQuestionIds(ContentState s) {
+    final hasMissing = s.contentFiles.values
+        .expand((levels) => levels)
+        .expand((level) => level.questions)
+        .any((q) => q.id == null);
+    if (!hasMissing) return s;
+
+    var next = _maxQuestionId(s) + 1;
+    final numbered = <String, List<LevelModel>>{};
+    for (final name in s.contentFiles.keys.toList()..sort()) {
+      numbered[name] = [
+        for (final level in s.contentFiles[name]!)
+          level.copyWith(questions: [
+            for (final q in level.questions)
+              q.id != null ? q : q.copyWith(id: next++),
+          ]),
+      ];
+    }
+    // Keep the map's original key order.
+    return s.copyWith(contentFiles: {
+      for (final name in s.contentFiles.keys) name: numbered[name]!,
+    });
   }
 
   /// Returns the next available level ID (max ID across ALL content files + 1,

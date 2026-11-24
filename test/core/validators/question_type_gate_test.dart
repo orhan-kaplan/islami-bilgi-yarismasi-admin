@@ -5,6 +5,7 @@ import 'package:islami_bilgi_yarismasi_admin/data/models/level_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/question_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/series_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/services/content_validator.dart';
+import '../../helpers/question_ids.dart';
 
 /// Question-type rules that let broken content through the save/export gate.
 ///
@@ -16,7 +17,7 @@ import 'package:islami_bilgi_yarismasi_admin/data/services/content_validator.dar
 final _validator = ContentValidator();
 
 List<ValidationIssue> _errors(ContentState state) => _validator
-    .validateAll(state)
+    .validateAll(withQuestionIds(state))
     .where((i) => i.severity == ValidationSeverity.error)
     .toList();
 

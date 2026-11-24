@@ -56,6 +56,7 @@ class ContentValidator {
     _validateSeriesIds(state, issues);
     _validateBookIds(state, issues);
     _validateLevelIds(state, issues);
+    _validateQuestionIds(state, issues);
     _validateBookSeriesFK(state, issues);
     _validateLevelBookFK(state, issues);
     _validateRewardBookFK(state, issues);
@@ -167,6 +168,57 @@ class ContentValidator {
           issues.add(duplicate(first.$1, first.$2, level.id));
         }
         issues.add(duplicate(fileName, i, level.id));
+      }
+    }
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // 10.1b Question IDs — required, unique positive integers across ALL books
+  // ──────────────────────────────────────────────────────────────────
+  /// The mobile app keys learned items, favorites and backups by question id
+  /// and updates installed databases in place by it, so a missing or shared
+  /// id would attach a user's data to the wrong question.
+  void _validateQuestionIds(ContentState state, List<ValidationIssue> issues) {
+    // Same first-seen bookkeeping as level ids: both colliding files must be
+    // blocked, not just the one iterated second.
+    final firstSeen = <int, (String sourceFile, String jsonPath)>{};
+    final reportedFirst = <int>{};
+
+    ValidationIssue issue(String sourceFile, String jsonPath, String message) =>
+        ValidationIssue(
+          severity: ValidationSeverity.error,
+          sourceFile: sourceFile,
+          jsonPath: jsonPath,
+          message: message,
+        );
+
+    for (final entry in state.contentFiles.entries) {
+      final fileName = 'content/${entry.key}';
+      final levels = entry.value;
+      for (var li = 0; li < levels.length; li++) {
+        final questions = levels[li].questions;
+        for (var qi = 0; qi < questions.length; qi++) {
+          final path = '\$.levels[$li].questions[$qi].id';
+          final id = questions[qi].id;
+          if (id == null) {
+            issues.add(issue(fileName, path, 'Question ID is required'));
+            continue;
+          }
+          if (id <= 0) {
+            issues.add(issue(fileName, path,
+                'Question ID must be a positive integer, got $id'));
+          }
+          final first = firstSeen[id];
+          if (first == null) {
+            firstSeen[id] = (fileName, path);
+            continue;
+          }
+          final message = 'Duplicate question ID across all books: $id';
+          if (reportedFirst.add(id)) {
+            issues.add(issue(first.$1, first.$2, message));
+          }
+          issues.add(issue(fileName, path, message));
+        }
       }
     }
   }
