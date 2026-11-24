@@ -213,8 +213,8 @@ Ağaçtaki `+` butonları (Add Series / Add Book / Add Level / Add Question) ilg
 - Toplam ödül sayısı
 
 **Kullanıcı etkileşimleri:**
-- Yeni ödül ekleme
-- Mevcut ödülü düzenleme
+- Yeni ödül ekleme — "Unlock Book" listesinde yalnızca henüz ödülü olmayan kitaplar çıkar (kitap başına tek ödül)
+- Mevcut ödülü düzenleme — kendi kitabı listede kalır, ödülü olan diğer kitaplar çıkmaz
 - Ödül silme (onay dialogu; iptal edilirse geçmişe de yazılmaz)
 - Ödül önizleme (telefon mockup'ı)
 

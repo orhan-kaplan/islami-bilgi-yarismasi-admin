@@ -85,7 +85,10 @@ class _RewardFormState extends ConsumerState<RewardForm> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(contentStateProvider);
-    final allBooks = state.books;
+    final allBooks = booksAvailableForReward(
+      state,
+      editingBookId: widget.reward?.unlockBookId,
+    );
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),

@@ -285,6 +285,26 @@ class ContentValidator {
         ));
       }
     }
+
+    // One reward per book: the mobile app fetches a book's reward with
+    // getSingleOrNull, which throws on a second row and leaves the player
+    // stuck on the quiz screen after finishing the book.
+    final indexesByBook = <int, List<int>>{};
+    for (var i = 0; i < state.rewards.length; i++) {
+      indexesByBook.putIfAbsent(state.rewards[i].unlockBookId, () => []).add(i);
+    }
+    for (final entry in indexesByBook.entries) {
+      if (entry.value.length < 2) continue;
+      for (final i in entry.value) {
+        issues.add(ValidationIssue(
+          severity: ValidationSeverity.error,
+          sourceFile: 'rewards.json',
+          jsonPath: '\$[$i].unlock_book_id',
+          message: 'Book ID ${entry.key} has more than one reward; the app '
+              'supports exactly one reward per book',
+        ));
+      }
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────

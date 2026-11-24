@@ -36,6 +36,7 @@ Warning-level kurallar ikisini de bloklamaz.
 | 19 | type whitelist | `type` yalnızca `multiple_choice`, `true_false`, `matching`, `sorting` olabilir (uygulama tanımadığı tipi sessizce çoktan seçmeliye düşürür) | `content/book_1.json` | `$.levels[0].questions[1].type` |
 | 20 | correct_option dolu şıkka işaret etmeli | `correct_option`'ın gösterdiği `option_x` boş string olamaz — uygulama harfi index'e çevirip o option'ı doğru cevap diye render eder, boş string seçilemeyen bir cevaptır. `option_c`/`option_d` zorunlu olmadığı için en sık buradan kaçar | `content/book_1.json` | `$.levels[0].questions[2].correct_option` |
 | 21 | Question ID unique (global) | Her sorunun pozitif tamsayı bir `id`'si olmalı ve ID'ler tüm kitaplar genelinde benzersiz olmalı. Eksik ID de hatadır. Çakışma, level ID'deki gibi ID'yi taşıyan **her** content dosyasına raporlanır | `content/book_1.json` | `$.levels[0].questions[2].id` |
+| 22 | One reward per book | Aynı `unlock_book_id`'ye birden fazla ödül bağlanamaz; çakışan **her** ödüle raporlanır. Mobil uygulama kitabın ödülünü tek satır bekleyerek okur — ikinci ödül kitap bitişinde sonuç ekranını kilitliyordu. Ödül formları zaten ödülü olan kitapları listelemez (`booksAvailableForReward`) | `rewards.json` | `$[2].unlock_book_id` |
 
 ## Warning-Level Kurallar
 

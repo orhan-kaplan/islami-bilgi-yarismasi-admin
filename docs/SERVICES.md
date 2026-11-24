@@ -65,7 +65,7 @@ Veri modellerini JSON string'lerine dönüştürür. Ana uygulamanın beklediği
 List<ValidationIssue> validateAll(ContentState state)
 ```
 
-### Error-Level Kurallar (21 kural)
+### Error-Level Kurallar (22 kural)
 
 | # | Kural | Açıklama |
 |---|-------|----------|
@@ -90,6 +90,7 @@ List<ValidationIssue> validateAll(ContentState state)
 | 19 | Question type whitelist | `type`, uygulamanın render edebildiği 4 tipten biri olmalı; aksi halde diğer tüm tip-bazlı kurallar atlanır |
 | 20 | sorting: dört öğe de dolu | `sorting` sorularında `option_c`/`option_d` boş olamaz (uygulama tüm 4 option'ı karıştırıp karşılaştırır) |
 | 21 | Question ID unique (global) | Her soru pozitif ve TÜM kitaplar genelinde benzersiz bir `id` taşımalı; eksik ID de hatadır (mobil uygulama kullanıcı verisini ve içerik güncellemesini bu ID'ye bağlar) |
+| 22 | One reward per book | Aynı `unlock_book_id`'ye birden fazla ödül bağlanamaz (mobil kitap ödülünü tek satır bekleyerek okur) |
 
 ### Warning-Level Kurallar (2 kural)
 

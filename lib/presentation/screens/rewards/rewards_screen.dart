@@ -157,7 +157,7 @@ class RewardsScreen extends ConsumerWidget {
   }
 
   void _showAddRewardDialog(BuildContext context, WidgetRef ref) {
-    final books = ref.read(contentStateProvider).books;
+    final books = booksAvailableForReward(ref.read(contentStateProvider));
     showDialog<void>(
       context: context,
       builder: (dialogContext) => _RewardFormDialog(
@@ -178,7 +178,10 @@ class RewardsScreen extends ConsumerWidget {
     int index,
     RewardModel reward,
   ) {
-    final books = ref.read(contentStateProvider).books;
+    final books = booksAvailableForReward(
+      ref.read(contentStateProvider),
+      editingBookId: reward.unlockBookId,
+    );
     showDialog<void>(
       context: context,
       builder: (dialogContext) => _RewardFormDialog(

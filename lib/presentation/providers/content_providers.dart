@@ -493,6 +493,22 @@ final booksForSeriesProvider =
   return filtered;
 });
 
+/// Books a reward may unlock: those without a reward yet, plus
+/// [editingBookId] (the book of the reward being edited).
+///
+/// The app supports one reward per book (see the validator's reward rule), so
+/// the reward forms only offer these.
+List<BookModel> booksAvailableForReward(
+  ContentState state, {
+  int? editingBookId,
+}) {
+  final rewarded = state.rewards.map((r) => r.unlockBookId).toSet();
+  return [
+    for (final b in state.books)
+      if (b.id == editingBookId || !rewarded.contains(b.id)) b,
+  ];
+}
+
 /// Derived provider returning levels for a content file, sorted by levelOrder.
 final levelsForBookProvider =
     Provider.family<List<LevelModel>, String>((ref, contentFile) {
