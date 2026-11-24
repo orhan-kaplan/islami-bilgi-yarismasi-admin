@@ -351,11 +351,17 @@ Streak sekmeleri `feedback.json` anahtarlarından üretilir (`3 gün serisi`); 3
 
 `data/game_config.json` düzenleme. ContentState'e karışmaz.
 
-**Bölümler:** Quiz (can, puan, routing), Hızlı quiz süre/eşikler, öğrenilen bantlar, günlük hedef, saat dilimleri, lottie kısa yolları, copy.
+**Bölümler:** Quiz (can, puan, routing), Hızlı quiz süre/eşikler, öğrenilen bantlar, günlük hedef + comeback, saat dilimleri, lottie kısa yolları, copy.
+
+**Yerleşim:** Pencere ≥ 1000px ise solda bölüm navigasyonu (`SECTIONS` başlığı, `gameConfigNavItemKey(<bölüm başlığı>)` ile adreslenir); dar pencerede navigasyon düşer, form tam genişliğe yayılır. Form tek bir `SingleChildScrollView` — tüm alanlar eager build edilir, bu sayede navigasyon `Scrollable` offset'i hesaplayıp ilgili bölüme kaydırabilir ve kaydırmaya göre aktif bölümü işaretler. İçerik 920px'de sınırlanır ve kısa alanlar yer varsa iki kolona dizilir; öncesinde tek haneli girişler 1600px'lik pencerede baştan sona uzuyordu.
+
+Her bölüm ikon + tek satırlık açıklama taşıyan bir kart; bölüme ait validasyon hatası varsa hem kart başlığında hem navigasyonda hata sayısı rozeti çıkar (validator mesajları `quiz.`, `speed_quiz.`, `learned_bands`, `comeback.`/`daily_goal.`, `time_slots`, `lottie.`, `copy.` önekleriyle bölümlere eşlenir).
 
 Debounced auto-save (`data/game_config.json`). Validasyon hatası kaydı bloklar; hata listesi ekranın üstünde kaydırılabilir bir banner'da (tema error token'ları) gösterilir.
 
-Sayısal alanlar parse edilemeyen veya boş girişi sessizce yutmaz — alan altında hata gösterir ve kayıtlı değer korunur. AppBar chip'i bağlantı kopukken "Saved" demez; bekleyen değişiklik varsa "Offline — not saved" gösterir.
+Sayısal alanlar parse edilemeyen veya boş girişi sessizce yutmaz — alan altında hata gösterir ve kayıtlı değer korunur. 0–1 aralığındaki accuracy alanları suffix'te yüzde karşılığını gösterir; lottie alanları `assets/lottie/` önekini salt görsel olarak taşır (değere yazılmaz, yazılırsa validasyon hata verir). Routing listesi numaralandırılmıştır ve "ilk eşleşen kazanır" notunu taşır; öğrenilen bantlar `≥`/`>` kuralını, saat dilimleri de aralığı satır başlığında özetler.
+
+AppBar chip'i bağlantı kopukken "Saved" demez; bekleyen değişiklik varsa "Offline — not saved" gösterir. Chip renkleri tema token'larından gelir — "Saved" için `AdminSemanticColors.success`, hata için `colorScheme.error` (eskiden sabit `Colors.green`/`Colors.grey` idi).
 
 **Kullandığı provider'lar:**
 - `gameConfigProvider`

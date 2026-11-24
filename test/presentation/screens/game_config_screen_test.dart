@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:islami_bilgi_yarismasi_admin/core/theme/admin_theme.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/game_config_models.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity_providers.dart';
+import 'package:islami_bilgi_yarismasi_admin/presentation/providers/game_config_auto_save_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/game_config_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/game_config/game_config_screen.dart';
 
@@ -16,6 +18,13 @@ class _LoadedGameConfigNotifier extends GameConfigLoadNotifier {
   Future<void> performLoad({bool force = false}) async {}
 }
 
+/// Pins the save status so the chip can be inspected without a server.
+class _FixedSaveController extends GameConfigAutoSaveController {
+  _FixedSaveController(super.ref, GameConfigSaveStatus status) {
+    state = status;
+  }
+}
+
 void main() {
   const blockedErrorHeader = 'Saving is blocked — fix these errors:';
 
@@ -23,6 +32,7 @@ void main() {
     GameConfigState? initial,
     bool connected = true,
     ThemeData? theme,
+    GameConfigSaveStatus? saveStatus,
     void Function(ProviderContainer)? onContainer,
   }) {
     return ProviderScope(
@@ -34,6 +44,10 @@ void main() {
         gameConfigLoadProvider.overrideWith(
           (ref) => _LoadedGameConfigNotifier(ref),
         ),
+        if (saveStatus != null)
+          gameConfigAutoSaveProvider.overrideWith(
+            (ref) => _FixedSaveController(ref, saveStatus),
+          ),
       ],
       child: Builder(
         builder: (context) {
@@ -237,5 +251,121 @@ void main() {
       expect(find.text(turkish), findsNothing, reason: '$turkish Türkçe kaldı');
     }
     expect(find.widgetWithText(TextFormField, 'Lives'), findsOneWidget);
+  });
+
+  /// 60+ alanlık tek bir akış, ne bulunduğunu gösteren hiçbir işaret olmadan
+  /// kaydırılıyordu; geniş pencerede bölüm navigasyonu yön veriyor.
+  group('section nav', () {
+    void useWindow(WidgetTester tester, Size size) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+    }
+
+    testWidgets('appears on a wide window', (tester) async {
+      useWindow(tester, const Size(1400, 900));
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+
+      expect(find.text(kGameConfigNavHeader), findsOneWidget);
+      expect(find.byKey(gameConfigNavItemKey('Copy')), findsOneWidget);
+    });
+
+    testWidgets('is dropped on a narrow window', (tester) async {
+      useWindow(tester, const Size(760, 900));
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+
+      expect(find.text(kGameConfigNavHeader), findsNothing);
+      expect(find.byKey(gameConfigNavItemKey('Copy')), findsNothing);
+    });
+
+    testWidgets('tapping an entry scrolls that section into view',
+        (tester) async {
+      useWindow(tester, const Size(1400, 900));
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+
+      final target = find.widgetWithText(TextFormField, 'Dashboard greeting');
+      final before = tester.getTopLeft(target).dy;
+      expect(
+        before,
+        greaterThan(900),
+        reason: 'the Copy section starts far below the fold',
+      );
+
+      await tester.tap(find.byKey(gameConfigNavItemKey('Copy')));
+      await tester.pumpAndSettle();
+
+      final after = tester.getTopLeft(target).dy;
+      expect(after, lessThan(before));
+      expect(after, lessThan(900), reason: 'it should now be on screen');
+    });
+
+    testWidgets('badges the section that owns a validation error',
+        (tester) async {
+      useWindow(tester, const Size(1400, 900));
+      const base = GameConfigState.defaults;
+      await tester.pumpWidget(
+        app(initial: base.copyWith(comebackMinDays: 0)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(gameConfigNavItemKey('Daily goal & comeback')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+        reason: 'comeback.min_days hatası kendi bölümünde sayılmalı',
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(gameConfigNavItemKey('Quiz')),
+          matching: find.text('1'),
+        ),
+        findsNothing,
+        reason: 'hatasız bölüm rozet taşımamalı',
+      );
+    });
+  });
+
+  /// Tek haneli "Lives" girişi 1600px'lik pencerede baştan sona uzuyordu.
+  testWidgets('fields stop stretching on a wide window', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    final width =
+        tester.getSize(find.widgetWithText(TextFormField, 'Lives')).width;
+    expect(
+      width,
+      lessThan(600),
+      reason: 'form sabit bir okuma genişliğinde kalmalı',
+    );
+  });
+
+  /// Chip "Kaydedildi" için `Colors.green` sabitliyordu; admin teması bu iki
+  /// semantik rengi (`AdminSemanticColors`) her parlaklık için ayrı tanımlıyor.
+  testWidgets('the saved chip uses the theme success token', (tester) async {
+    await tester.pumpWidget(
+      app(theme: adminTheme, saveStatus: GameConfigSaveStatus.saved),
+    );
+    await tester.pumpAndSettle();
+
+    final chip = tester.widget<Chip>(
+      find.ancestor(of: find.text('Saved'), matching: find.byType(Chip)),
+    );
+    expect(
+      chip.backgroundColor,
+      AdminSemanticColors.light.success.withValues(alpha: 0.12),
+    );
+    expect(
+      chip.backgroundColor,
+      isNot(Colors.green.withValues(alpha: 0.15)),
+    );
   });
 }
