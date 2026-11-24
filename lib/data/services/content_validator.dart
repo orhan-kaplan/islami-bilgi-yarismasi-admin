@@ -1,5 +1,6 @@
 import '../../core/constants/validation_rules.dart';
 import '../models/content_state.dart';
+import '../models/question_model.dart';
 
 /// Severity of a validation issue.
 enum ValidationSeverity { error, warning }
@@ -47,6 +48,15 @@ class ValidationIssue {
 ///
 /// Given the same [ContentState], [validateAll] always returns the same
 /// list of issues.
+/// One broken rule of a single question: the JSON field it concerns
+/// (e.g. `option_c`) and a readable message.
+class QuestionRuleViolation {
+  final String field;
+  final String message;
+
+  const QuestionRuleViolation(this.field, this.message);
+}
+
 class ContentValidator {
   /// Runs **all** error-level and warning-level checks and returns every issue found.
   List<ValidationIssue> validateAll(ContentState state) {
@@ -454,140 +464,148 @@ class ContentValidator {
       for (var li = 0; li < levels.length; li++) {
         final level = levels[li];
         for (var qi = 0; qi < level.questions.length; qi++) {
-          final q = level.questions[qi];
           final qPath = '\$.levels[$li].questions[$qi]';
-
-          // 10.19 — type must be one of the four the app can render. Anything
-          // else falls back to multiple choice there and skips every
-          // type-specific rule here.
-          if (!ValidationRules.validQuestionTypes.contains(q.type)) {
+          for (final v in questionRuleViolations(level.questions[qi])) {
             issues.add(ValidationIssue(
               severity: ValidationSeverity.error,
               sourceFile: fileName,
-              jsonPath: '$qPath.type',
-              message:
-                  'Unknown question type "${q.type}" — must be one of '
-                  '${ValidationRules.validQuestionTypes.join(', ')}',
+              jsonPath: '$qPath.${v.field}',
+              message: v.message,
             ));
-          }
-
-          // 10.9 — correct_option must be A, B, C, or D
-          if (!ValidationRules.validCorrectOptions.contains(q.correctOption)) {
-            issues.add(ValidationIssue(
-              severity: ValidationSeverity.error,
-              sourceFile: fileName,
-              jsonPath: '$qPath.correct_option',
-              message:
-                  'correct_option must be one of A, B, C, D — got '
-                  '"${q.correctOption}"',
-            ));
-          }
-
-          // 10.18 — correct_option must point at an option that has text.
-          // The app maps the letter to an index and renders that option as the
-          // right answer; an empty string there is an unpickable answer.
-          final options = {
-            'A': q.optionA,
-            'B': q.optionB,
-            'C': q.optionC,
-            'D': q.optionD,
-          };
-          final answer = options[q.correctOption];
-          if (answer != null && answer.isEmpty) {
-            issues.add(ValidationIssue(
-              severity: ValidationSeverity.error,
-              sourceFile: fileName,
-              jsonPath: '$qPath.correct_option',
-              message:
-                  'correct_option "${q.correctOption}" points at an empty '
-                  'option_${q.correctOption.toLowerCase()}',
-            ));
-          }
-
-          // 10.10 — true_false: option_c and option_d must be empty strings
-          if (q.type == 'true_false') {
-            if (q.optionC.isNotEmpty) {
-              issues.add(ValidationIssue(
-                severity: ValidationSeverity.error,
-                sourceFile: fileName,
-                jsonPath: '$qPath.option_c',
-                message:
-                    'true_false question must have empty option_c, '
-                    'got "${q.optionC}"',
-              ));
-            }
-            if (q.optionD.isNotEmpty) {
-              issues.add(ValidationIssue(
-                severity: ValidationSeverity.error,
-                sourceFile: fileName,
-                jsonPath: '$qPath.option_d',
-                message:
-                    'true_false question must have empty option_d, '
-                    'got "${q.optionD}"',
-              ));
-            }
-          }
-
-          // 10.11 — matching: each option must split into exactly one
-          // left/right pair. The app renders anything else as "Hata", so a
-          // second separator is just as broken as a missing one.
-          if (q.type == 'matching') {
-            for (final optEntry in {
-              'option_a': q.optionA,
-              'option_b': q.optionB,
-              'option_c': q.optionC,
-              'option_d': q.optionD,
-            }.entries) {
-              final parts =
-                  optEntry.value.split(ValidationRules.matchingSeparator);
-              if (parts.length != 2) {
-                issues.add(ValidationIssue(
-                  severity: ValidationSeverity.error,
-                  sourceFile: fileName,
-                  jsonPath: '$qPath.${optEntry.key}',
-                  message:
-                      'matching question option must contain exactly one "|" '
-                      'separator — got "${optEntry.value}"',
-                ));
-              }
-            }
-          }
-
-          // 10.12 — sorting: correct_option must be "A"
-          if (q.type == 'sorting' &&
-              q.correctOption != ValidationRules.sortingCorrectOption) {
-            issues.add(ValidationIssue(
-              severity: ValidationSeverity.error,
-              sourceFile: fileName,
-              jsonPath: '$qPath.correct_option',
-              message:
-                  'sorting question must have correct_option "A", '
-                  'got "${q.correctOption}"',
-            ));
-          }
-
-          // 10.20 — sorting: the app shuffles all four options and compares
-          // the whole list, so an empty item is an unsolvable question.
-          if (q.type == 'sorting') {
-            for (final optEntry in {
-              'option_c': q.optionC,
-              'option_d': q.optionD,
-            }.entries) {
-              if (optEntry.value.isEmpty) {
-                issues.add(ValidationIssue(
-                  severity: ValidationSeverity.error,
-                  sourceFile: fileName,
-                  jsonPath: '$qPath.${optEntry.key}',
-                  message:
-                      'sorting question must have four non-empty items — '
-                      '${optEntry.key} is empty',
-                ));
-              }
-            }
           }
         }
       }
     }
+  }
+
+  /// The type-specific rules for a single question (10.9, 10.10, 10.11,
+  /// 10.12, 10.18, 10.19, 10.20), independent of where it sits.
+  ///
+  /// Shared with [BulkImporter] so bulk add cannot accept a question this
+  /// validator rejects — such a question blocks auto-save of its whole file.
+  static List<QuestionRuleViolation> questionRuleViolations(QuestionModel q) {
+    final violations = <QuestionRuleViolation>[];
+    void add(String field, String message) =>
+        violations.add(QuestionRuleViolation(field, message));
+
+    // 10.19 — type must be one of the four the app can render. Anything
+    // else falls back to multiple choice there and skips every
+    // type-specific rule here.
+    if (!ValidationRules.validQuestionTypes.contains(q.type)) {
+      add(
+        'type',
+        'Unknown question type "${q.type}" — must be one of '
+            '${ValidationRules.validQuestionTypes.join(', ')}',
+      );
+    }
+
+    // 10.9 — correct_option must be A, B, C, or D
+    if (!ValidationRules.validCorrectOptions.contains(q.correctOption)) {
+      add(
+        'correct_option',
+        'correct_option must be one of A, B, C, D — got '
+            '"${q.correctOption}"',
+      );
+    }
+
+    // 10.18 — correct_option must point at an option that has text.
+    // The app maps the letter to an index and renders that option as the
+    // right answer; an empty string there is an unpickable answer.
+    final options = {
+      'A': q.optionA,
+      'B': q.optionB,
+      'C': q.optionC,
+      'D': q.optionD,
+    };
+    final answer = options[q.correctOption];
+    if (answer != null && answer.isEmpty) {
+      add(
+        'correct_option',
+        'correct_option "${q.correctOption}" points at an empty '
+            'option_${q.correctOption.toLowerCase()}',
+      );
+    }
+
+    // 10.10 — true_false: option_c and option_d must be empty strings
+    if (q.type == 'true_false') {
+      if (q.optionC.isNotEmpty) {
+        add('option_c',
+            'true_false question must have empty option_c, got "${q.optionC}"');
+      }
+      if (q.optionD.isNotEmpty) {
+        add('option_d',
+            'true_false question must have empty option_d, got "${q.optionD}"');
+      }
+    }
+
+    // 10.11 — matching: each option must split into exactly one
+    // left/right pair. The app renders anything else as "Hata", so a
+    // second separator is just as broken as a missing one.
+    if (q.type == 'matching') {
+      for (final optEntry in {
+        'option_a': q.optionA,
+        'option_b': q.optionB,
+        'option_c': q.optionC,
+        'option_d': q.optionD,
+      }.entries) {
+        final parts = optEntry.value.split(ValidationRules.matchingSeparator);
+        if (parts.length != 2) {
+          add(
+            optEntry.key,
+            'matching question option must contain exactly one "|" '
+                'separator — got "${optEntry.value}"',
+          );
+        }
+      }
+    }
+
+    // 10.12 — sorting: correct_option must be "A"
+    if (q.type == 'sorting' &&
+        q.correctOption != ValidationRules.sortingCorrectOption) {
+      add(
+        'correct_option',
+        'sorting question must have correct_option "A", '
+            'got "${q.correctOption}"',
+      );
+    }
+
+    // 10.20 — sorting: the app shuffles all four options and compares
+    // the whole list, so an empty item is an unsolvable question.
+    if (q.type == 'sorting') {
+      for (final optEntry in {
+        'option_c': q.optionC,
+        'option_d': q.optionD,
+      }.entries) {
+        if (optEntry.value.isEmpty) {
+          add(
+            optEntry.key,
+            'sorting question must have four non-empty items — '
+                '${optEntry.key} is empty',
+          );
+        }
+      }
+    }
+    return violations;
+  }
+
+  /// Required question fields (part of 10.17): question_text, option_a,
+  /// option_b, correct_option. Shared with [BulkImporter].
+  static List<QuestionRuleViolation> questionRequiredFieldViolations(
+      QuestionModel q) {
+    return [
+      if (q.questionText.isEmpty)
+        const QuestionRuleViolation('question_text',
+            'Question question_text is required and must not be empty'),
+      if (q.optionA.isEmpty)
+        const QuestionRuleViolation(
+            'option_a', 'Question option_a is required and must not be empty'),
+      if (q.optionB.isEmpty)
+        const QuestionRuleViolation(
+            'option_b', 'Question option_b is required and must not be empty'),
+      if (q.correctOption.isEmpty)
+        const QuestionRuleViolation('correct_option',
+            'Question correct_option is required and must not be empty'),
+    ];
   }
 
   // ──────────────────────────────────────────────────────────────────
@@ -759,40 +777,14 @@ class ContentValidator {
       for (var li = 0; li < levels.length; li++) {
         final level = levels[li];
         for (var qi = 0; qi < level.questions.length; qi++) {
-          final q = level.questions[qi];
           final qPath = '\$.levels[$li].questions[$qi]';
-          if (q.questionText.isEmpty) {
+          for (final v
+              in questionRequiredFieldViolations(level.questions[qi])) {
             issues.add(ValidationIssue(
               severity: ValidationSeverity.error,
               sourceFile: fileName,
-              jsonPath: '$qPath.question_text',
-              message:
-                  'Question question_text is required and must not be empty',
-            ));
-          }
-          if (q.optionA.isEmpty) {
-            issues.add(ValidationIssue(
-              severity: ValidationSeverity.error,
-              sourceFile: fileName,
-              jsonPath: '$qPath.option_a',
-              message: 'Question option_a is required and must not be empty',
-            ));
-          }
-          if (q.optionB.isEmpty) {
-            issues.add(ValidationIssue(
-              severity: ValidationSeverity.error,
-              sourceFile: fileName,
-              jsonPath: '$qPath.option_b',
-              message: 'Question option_b is required and must not be empty',
-            ));
-          }
-          if (q.correctOption.isEmpty) {
-            issues.add(ValidationIssue(
-              severity: ValidationSeverity.error,
-              sourceFile: fileName,
-              jsonPath: '$qPath.correct_option',
-              message:
-                  'Question correct_option is required and must not be empty',
+              jsonPath: '$qPath.${v.field}',
+              message: v.message,
             ));
           }
         }

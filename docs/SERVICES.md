@@ -359,6 +359,10 @@ sonraki_soru_metni
 | `matching` | Her option'da `\|` separator zorunlu, yoksa invalid |
 | Geçersiz tip | Soru invalid olarak işaretlenir |
 
+### Doğrulayıcıyla aynı kurallar
+
+Normalizasyondan sonra her soru `ContentValidator.questionRequiredFieldViolations` ve `ContentValidator.questionRuleViolations` ile — validasyon ekranının kullandığı **aynı** soru kurallarıyla — kontrol edilir (zorunlu alanlar, eşleştirmede tam bir `|`, sıralamada dört dolu öğe, `correct_option`'ın boş şıkkı göstermemesi, tip listesi…). İhlal varsa soru eklenmez, mesajları `BulkImportError.reason`'a yazılır. Eskiden toplu ekleme daha gevşek kontroller kullanıyordu: doğrulayıcının reddettiği bir soru eklenince tüm content dosyasının auto-save'i elle düzeltilene kadar bloklanıyordu.
+
 ### BulkImportResult Yapısı
 
 ```dart

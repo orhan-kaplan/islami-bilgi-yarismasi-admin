@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/question_model.dart';
+import 'content_validator.dart';
 
 /// Result of bulk import parsing containing valid questions and errors.
 class BulkImportResult {
@@ -95,7 +96,7 @@ class BulkImporter {
         if (validationError != null) {
           errors.add(validationError);
         } else {
-          validQuestions.add(_normalizeQuestion(question));
+          _acceptIfValid(_normalizeQuestion(question), i, validQuestions, errors);
         }
       } catch (e) {
         errors.add(BulkImportError(
@@ -187,7 +188,7 @@ class BulkImporter {
       if (validationError != null) {
         errors.add(validationError);
       } else {
-        validQuestions.add(_normalizeQuestion(question));
+        _acceptIfValid(_normalizeQuestion(question), i, validQuestions, errors);
       }
     }
 
@@ -270,6 +271,29 @@ class BulkImporter {
     }
 
     return null;
+  }
+
+  /// Runs [ContentValidator]'s own question rules on the normalized
+  /// [question]: anything it would reject would otherwise land in the level
+  /// and block auto-save of the whole content file until fixed by hand.
+  void _acceptIfValid(
+    QuestionModel question,
+    int index,
+    List<QuestionModel> valid,
+    List<BulkImportError> errors,
+  ) {
+    final violations = [
+      ...ContentValidator.questionRequiredFieldViolations(question),
+      ...ContentValidator.questionRuleViolations(question),
+    ];
+    if (violations.isEmpty) {
+      valid.add(question);
+      return;
+    }
+    errors.add(BulkImportError(
+      questionIndex: index,
+      reason: violations.map((v) => v.message).join('; '),
+    ));
   }
 
   /// Applies type-specific normalization to a validated question.
