@@ -77,50 +77,50 @@ Tek bir sorunun tüm ihlalleri: zorunlu alan kontrolü (10.17, `questionRequired
 
 ### Error-Level Kurallar (28 kural)
 
-| # | Kural | Açıklama |
+| ID | Kural | Açıklama |
 |---|-------|----------|
-| 1 | Series ID unique | Seri ID'leri pozitif ve benzersiz olmalı |
-| 2 | Book ID unique | Kitap ID'leri pozitif ve benzersiz olmalı |
-| 3 | Level ID unique (global) | Level ID'leri TÜM kitaplar genelinde benzersiz olmalı |
-| 4 | Book → Series FK | Kitabın `series_id`'si mevcut bir seriye işaret etmeli |
-| 5 | Level → Book FK | Level'ın `book_id`'si mevcut bir kitaba işaret etmeli |
-| 6 | Reward → Book FK | Ödülün `unlock_book_id`'si mevcut bir kitaba işaret etmeli |
-| 7 | Content-file book_id consistency | Content file içindeki level'ların book_id'si tutarlı olmalı |
-| 8 | Series sort_order sequential | `sort_order` değerleri 1'den başlayarak ardışık olmalı |
-| 9 | Book order sequential | Her seri içinde `book_order` ardışık olmalı |
-| 10 | Level order sequential | Her content file içinde `level_order` ardışık olmalı |
-| 11 | correct_option valid | `correct_option` sadece A, B, C, D olabilir |
-| 12 | true_false: option_c/d empty | `true_false` sorularda option_c ve option_d boş string olmalı |
-| 13 | matching: pipe separator | `matching` sorularda her option `\|` içermeli |
-| 14 | sorting: correct_option = "A" | `sorting` sorularda correct_option "A" olmalı |
-| 15 | content_file existence | Kitabın `content_file`'ı contentFiles map'inde bulunmalı |
-| 16 | asset_image prefix | `asset_image` yolları "assets/" ile başlamalı |
-| 17 | Required fields non-empty | Zorunlu alanlar boş (veya yalnızca boşluk) olmamalı; boş `option_a`/`option_b`/`correct_option` yalnızca bu kuralla raporlanır, tip-bazlı kurallar (10.9, 10.11, 10.12, 10.18, 10.25) onu atlar |
-| 18 | correct_option non-empty option | `correct_option`'ın işaret ettiği option boş string olamaz (uygulama harfi index'e çevirip o option'ı doğru cevap olarak gösterir); yalnızca boşluktan oluşan metin de boş sayılır; yalnızca C/D kontrol edilir |
-| 19 | Question type whitelist | `type`, uygulamanın render edebildiği 4 tipten biri olmalı; aksi halde diğer tüm tip-bazlı kurallar atlanır |
-| 20 | sorting: dört öğe de dolu | `sorting` sorularında `option_c`/`option_d` boş olamaz; yalnızca boşluktan oluşan metin de boş sayılır (uygulama tüm 4 option'ı karıştırıp karşılaştırır) |
-| 21 | Question ID unique (global) | Her soru pozitif ve TÜM kitaplar genelinde benzersiz bir `id` taşımalı; eksik ID de hatadır (mobil uygulama kullanıcı verisini ve içerik güncellemesini bu ID'ye bağlar) |
-| 22 | One reward per book | Aynı `unlock_book_id`'ye birden fazla ödül bağlanamaz (mobil kitap ödülünü tek satır bekleyerek okur) |
-| 23 | multiple_choice: 4 dolu şık | `multiple_choice` sorularda (`type` yoksa varsayılan da budur) `option_c`/`option_d` boş veya yalnızca boşluk olamaz (uygulama her zaman dört şık kartı çizer) |
-| 24 | sorting: öğeler benzersiz (10.22) | Dört öğe trim sonrası birebir (harf duyarlı) farklı olmalı |
-| 25 | multiple_choice: şıklar farklı (10.23) | Şıklar trim + Türkçe harf katlamasıyla farklı olmalı |
-| 26 | matching: sol/sağ yarılar farklı (10.24) | Sol yarılar kendi aralarında, sağ yarılar kendi aralarında farklı olmalı (harf duyarsız); sol, başka çiftin sağıyla aynı olabilir |
-| 27 | true_false: sabit şık metinleri (10.25) | `option_a` tam `Doğru`, `option_b` tam `Yanlış` olmalı |
-| 28 | matching: çiftin iki yanı dolu (10.26) | `\|` işaretinin iki tarafında da metin olmalı |
+| `10.1` | Level ID unique (global) | Level ID'leri TÜM kitaplar genelinde benzersiz olmalı |
+| `10.1b` | Question ID unique (global) | Her soru pozitif ve TÜM kitaplar genelinde benzersiz bir `id` taşımalı; eksik ID de hatadır (mobil uygulama kullanıcı verisini ve içerik güncellemesini bu ID'ye bağlar) |
+| `10.2` | Level → Book FK | Level'ın `book_id`'si mevcut bir kitaba işaret etmeli |
+| `10.3` | Book → Series FK | Kitabın `series_id`'si mevcut bir seriye işaret etmeli |
+| `10.4` | Book ID unique | Kitap ID'leri pozitif ve benzersiz olmalı |
+| `10.5` | Series ID unique | Seri ID'leri pozitif ve benzersiz olmalı |
+| `10.6` | Level order sequential | Her content file içinde `level_order` ardışık olmalı |
+| `10.7` | Book order sequential | Her seri içinde `book_order` ardışık olmalı |
+| `10.8` | Series sort_order sequential | `sort_order` değerleri 1'den başlayarak ardışık olmalı |
+| `10.9` | correct_option valid | `correct_option` sadece A, B, C, D olabilir |
+| `10.10` | true_false: option_c/d empty | `true_false` sorularda option_c ve option_d boş string olmalı |
+| `10.11` | matching: pipe separator | `matching` sorularda her option `\|` içermeli |
+| `10.12` | sorting: correct_option = "A" | `sorting` sorularda correct_option "A" olmalı |
+| `10.13` | content_file existence | Kitabın `content_file`'ı contentFiles map'inde bulunmalı |
+| `10.14` | asset_image prefix | `asset_image` yolları "assets/" ile başlamalı |
+| `10.15` | Reward → Book FK | Ödülün `unlock_book_id`'si mevcut bir kitaba işaret etmeli |
+| `10.17` | Required fields non-empty | Zorunlu alanlar boş (veya yalnızca boşluk) olmamalı; boş `option_a`/`option_b`/`correct_option` yalnızca bu kuralla raporlanır, tip-bazlı kurallar (10.9, 10.11, 10.12, 10.18, 10.25) onu atlar |
+| `10.18` | correct_option non-empty option | `correct_option`'ın işaret ettiği option boş string olamaz (uygulama harfi index'e çevirip o option'ı doğru cevap olarak gösterir); yalnızca boşluktan oluşan metin de boş sayılır; yalnızca C/D kontrol edilir |
+| `10.19` | Question type whitelist | `type`, uygulamanın render edebildiği 4 tipten biri olmalı; aksi halde diğer tüm tip-bazlı kurallar atlanır |
+| `10.20` | sorting: dört öğe de dolu | `sorting` sorularında `option_c`/`option_d` boş olamaz; yalnızca boşluktan oluşan metin de boş sayılır (uygulama tüm 4 option'ı karıştırıp karşılaştırır) |
+| `10.21` | multiple_choice: 4 dolu şık | `multiple_choice` sorularda (`type` yoksa varsayılan da budur) `option_c`/`option_d` boş veya yalnızca boşluk olamaz (uygulama her zaman dört şık kartı çizer) |
+| `10.22` | sorting: öğeler benzersiz | Dört öğe trim sonrası birebir (harf duyarlı) farklı olmalı |
+| `10.23` | multiple_choice: şıklar farklı | Şıklar trim + Türkçe harf katlamasıyla farklı olmalı |
+| `10.24` | matching: sol/sağ yarılar farklı | Sol yarılar kendi aralarında, sağ yarılar kendi aralarında farklı olmalı (harf duyarsız); sol, başka çiftin sağıyla aynı olabilir |
+| `10.25` | true_false: sabit şık metinleri | `option_a` tam `Doğru`, `option_b` tam `Yanlış` olmalı |
+| `10.26` | matching: çiftin iki yanı dolu | `\|` işaretinin iki tarafında da metin olmalı |
+| `10.27` | One reward per book | Aynı `unlock_book_id`'ye birden fazla ödül bağlanamaz (mobil kitap ödülünü tek satır bekleyerek okur) |
+| `10.28` | Content-file book_id consistency | Content file içindeki level'ların book_id'si tutarlı olmalı; aynı `content_file`'ı birden fazla kitap gösteremez (multi-reference) |
 
-Tekrar kurallarında fazladan her kopya için ayrı issue üretilir; boş alanlar tekrar sayılmaz. Karşılaştırma modları `ValidationRules` sabitlerinden, mantık `lib/core/utils/text_comparison.dart`'tan gelir. Not: tablo numaraları kod yorumlarındaki kural id'lerinden (10.x) farklıdır; çapraz referans için satırlarda id verilmiştir.
+Tekrar kurallarında fazladan her kopya için ayrı issue üretilir; boş alanlar tekrar sayılmaz. Karşılaştırma modları `ValidationRules` sabitlerinden, mantık `lib/core/utils/text_comparison.dart`'tan gelir. Tablolar kodla aynı kural id'leriyle (10.x error, 11.x warning) numaralanır; aynı id'ler `docs/VALIDATION_RULES.md`'de de geçerlidir. `11.3` (Missing asset file) `ContentValidator` dışında çalıştığı için bu tabloda yoktur — bkz. `docs/VALIDATION_RULES.md`.
 
 ### Warning-Level Kurallar (7 kural)
 
-| # | Kural | Açıklama |
+| ID | Kural | Açıklama |
 |---|-------|----------|
-| 1 | Empty explanation | Sorunun `explanation` alanı boş veya null |
-| 2 | Duplicate question_text | Whitespace normalize edildikten sonra aynı soru metni birden fazla yerde |
-| 3 | Level without questions | Sorusuz level uygulamada hiç tamamlanamaz; sonraki level'lar, sonraki kitap ve kitabın ödülü kilitli kalır |
-| 4 | Book without levels | Levelsiz kitap hiç tamamlanmış sayılmaz; serideki sonraki kitaplar kilitli kalır |
-| 5 | Orphan content file (11.6) | Hiçbir kitabın adlandırmadığı content dosyası uygulamaya hiç yüklenmez; dosya başına tek issue, mesaj ilgili kitap(lar)ı ve elle düzeltmeyi içerir. Kök nedeni 10.2, 10.13 veya çoklu-referans kuralı zaten raporluyorsa atlanır (harf/path-prefix duyarsız ad eşleşmesi dahil) |
-| 6 | Level shorter than lives (11.7) | Soru sayısı `lives`'tan az olan level başarısız olunamaz; yalnızca `lives` verilirse çalışır, 0 soruluk level'lar kural 3'e (11.5) aittir |
-| 7 | Book without reward (11.8) | Hiçbir ödülün `unlock_book_id`'si göstermediği kitap: bitirmek rozet açmaz |
+| `11.2` | Empty explanation | Sorunun `explanation` alanı boş veya null |
+| `11.4` | Duplicate question_text | Whitespace normalize edildikten sonra aynı soru metni birden fazla yerde |
+| `11.5` | Level without questions | Sorusuz level uygulamada hiç tamamlanamaz; sonraki level'lar, sonraki kitap ve kitabın ödülü kilitli kalır |
+| `11.5` | Book without levels | Levelsiz kitap hiç tamamlanmış sayılmaz; serideki sonraki kitaplar kilitli kalır |
+| `11.6` | Orphan content file | Hiçbir kitabın adlandırmadığı content dosyası uygulamaya hiç yüklenmez; dosya başına tek issue, mesaj ilgili kitap(lar)ı ve elle düzeltmeyi içerir. Kök nedeni 10.2, 10.13 veya çoklu-referans kuralı zaten raporluyorsa atlanır (harf/path-prefix duyarsız ad eşleşmesi dahil) |
+| `11.7` | Level shorter than lives | Soru sayısı `lives`'tan az olan level başarısız olunamaz; yalnızca `lives` verilirse çalışır, 0 soruluk level'lar 11.5'e aittir |
+| `11.8` | Book without reward | Hiçbir ödülün `unlock_book_id`'si göstermediği kitap: bitirmek rozet açmaz |
 
 ### ValidationIssue Yapısı
 

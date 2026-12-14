@@ -311,7 +311,7 @@ class ContentValidator {
       }
     }
 
-    // One reward per book: the mobile app fetches a book's reward with
+    // 10.27  One reward per book: the mobile app fetches a book's reward with
     // getSingleOrNull, which throws on a second row and leaves the player
     // stuck on the quiz screen after finishing the book.
     final indexesByBook = <int, List<int>>{};
@@ -333,7 +333,7 @@ class ContentValidator {
   }
 
   // ──────────────────────────────────────────────────────────────────
-  // 10.17  Content-file book_id consistency
+  // 10.28  Content-file book_id consistency (incl. one file named by several books)
   // ──────────────────────────────────────────────────────────────────
   void _validateContentFileBookIdConsistency(
       ContentState state, List<ValidationIssue> issues) {
@@ -870,7 +870,7 @@ class ContentValidator {
   }
 
   // ──────────────────────────────────────────────────────────────────
-  // 10.16  Required fields — non-empty strings
+  // 10.17  Required fields — non-empty strings
   // ──────────────────────────────────────────────────────────────────
   void _validateRequiredFields(
       ContentState state, List<ValidationIssue> issues) {
@@ -1140,7 +1140,7 @@ class ContentValidator {
   ///   reports every such level;
   /// - the file could be the one a misdirected book meant to load: a level
   ///   names a book whose content_file is missing (10.13) or shared with
-  ///   another book (multi-reference, 10.17), or the file name matches a
+  ///   another book (multi-reference, 10.28), or the file name matches a
   ///   missing content_file ignoring case and any path prefix (10.13, e.g.
   ///   `Book_1.json` or `content/book_1.json` for `book_1.json`).
   void _validateOrphanContentFiles(
@@ -1153,7 +1153,7 @@ class ContentValidator {
     }
     final booksById = {for (final b in state.books) b.id: b};
 
-    // Books that do not load a file of their own; 10.13 / 10.17 report them.
+    // Books that do not load a file of their own; 10.13 / 10.28 report them.
     final misdirectedBookIds = <int>{};
     final missingNames = <String>{};
     for (final entry in booksByFile.entries) {

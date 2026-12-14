@@ -301,9 +301,9 @@ void main() {
     });
   });
 
-  // ── 10.17 content-file book_id consistency ────────────────────
+  // ── 10.28 content-file book_id consistency ────────────────────
 
-  group('10.17 — content-file book_id consistency', () {
+  group('10.28 — content-file book_id consistency', () {
     /// Two books, one file, levels tagged with the *last* book's id.
     /// Last-write-wins on the expected-id map used to miss this entirely.
     ContentState sharedFileMatchingLastBook() => _validState().copyWith(

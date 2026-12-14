@@ -27,7 +27,7 @@ final validationResultsProvider = Provider<List<ValidationIssue>>((ref) {
   return ContentValidator().validateAll(state, lives: lives);
 });
 
-/// Async provider that checks asset_image paths against the server's file system.
+/// 11.3 — async provider that checks asset_image paths against the server's file system.
 ///
 /// Only runs when the server is connected. Lists image directories once to build
 /// an existence index, then compares all referenced asset paths against it.
