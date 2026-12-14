@@ -48,6 +48,19 @@ void main() {
     expect(result.errors.single.reason, contains('four non-empty items'));
   });
 
+  test('a multiple_choice question with an empty option_c is rejected', () {
+    final result = _parse([_q(c: '')]);
+    expect(result.validQuestions, isEmpty);
+    expect(result.errors.single.reason, contains('four non-empty options'));
+  });
+
+  test('a multiple_choice question with a whitespace-only option_d is '
+      'rejected', () {
+    final result = _parse([_q(d: '  ')]);
+    expect(result.validQuestions, isEmpty);
+    expect(result.errors.single.reason, contains('four non-empty options'));
+  });
+
   test('a correct_option pointing at an empty option is rejected', () {
     final result = _parse([_q(c: '', correct: 'C')]);
     expect(result.validQuestions, isEmpty);

@@ -231,7 +231,8 @@ void main() {
       }
     });
 
-    test('multiple_choice pointing at a filled option produces no error', () {
+    test('multiple_choice pointing at a filled option produces no 10.18 error',
+        () {
       final state = _validState().copyWith(
         contentFiles: {
           'book_1.json': [
@@ -241,7 +242,18 @@ void main() {
           ],
         },
       );
-      expect(_errors(state), isEmpty);
+      final errors = _errors(state);
+      expect(
+        errors.where((i) => i.jsonPath.endsWith('.correct_option')),
+        isEmpty,
+        reason: 'option_b has text, so correct_option "B" is pickable',
+      );
+      // The empty options are an error of their own (10.21): the app would
+      // render them as blank, tappable answer cards.
+      expect(
+        errors.map((i) => i.jsonPath.split('.').last),
+        unorderedEquals(['option_c', 'option_d']),
+      );
     });
 
     test('true_false answered with A or B produces no error', () {
@@ -556,6 +568,63 @@ void main() {
       final warnings = _warnings(state);
       expect(errors, isEmpty);
       expect(warnings, isNotEmpty);
+    });
+  });
+
+  // ── Whitespace-only options count as empty ─────────────────────
+  // The app renders a whitespace-only option as a blank card, so the
+  // option rules must trim before checking for emptiness.
+
+  group('whitespace-only options are treated like empty ones', () {
+    ContentState withQuestion(QuestionModel q) => _validState().copyWith(
+          contentFiles: {
+            'book_1.json': [
+              _level(questions: [q]),
+            ],
+          },
+        );
+
+    test('10.21 — multiple_choice with whitespace-only option_c is an error',
+        () {
+      final errors = _errors(withQuestion(_question(optionC: ' ')));
+      expect(
+        errors.map((i) => i.jsonPath.split('.').last),
+        contains('option_c'),
+      );
+    });
+
+    test('10.21 — multiple_choice with whitespace-only option_d is an error',
+        () {
+      final errors = _errors(withQuestion(_question(optionD: '\t ')));
+      expect(
+        errors.map((i) => i.jsonPath.split('.').last),
+        contains('option_d'),
+      );
+    });
+
+    test('10.18 — correct_option pointing at a whitespace-only option is an '
+        'error', () {
+      final errors = _errors(withQuestion(
+        _question(optionC: ' ', correctOption: 'C'),
+      ));
+      expect(
+        errors.any((i) =>
+            i.jsonPath.endsWith('.correct_option') &&
+            i.message.contains('option_c')),
+        isTrue,
+      );
+    });
+
+    test('10.20 — sorting with a whitespace-only item is an error', () {
+      final errors = _errors(withQuestion(
+        _question(type: 'sorting', optionD: '  '),
+      ));
+      expect(
+        errors.any((i) =>
+            i.jsonPath.endsWith('.option_d') &&
+            i.message.contains('four non-empty items')),
+        isTrue,
+      );
     });
   });
 }

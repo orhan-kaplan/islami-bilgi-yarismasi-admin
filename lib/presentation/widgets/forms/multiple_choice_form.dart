@@ -4,8 +4,9 @@ import '../../../data/models/question_model.dart';
 
 /// Form for creating/editing a multiple choice question.
 ///
-/// Fields: question_text, option_a, option_b, option_c, option_d,
-/// correct_option (A/B/C/D), explanation (optional).
+/// Fields: question_text, option_a, option_b, option_c, option_d (all four
+/// options required — validator rule 10.21), correct_option (A/B/C/D),
+/// explanation (optional).
 class MultipleChoiceForm extends StatefulWidget {
   const MultipleChoiceForm({
     super.key,
@@ -98,15 +99,19 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
     widget.onSave(question);
   }
 
-  /// Boş bir şık doğru cevap olamaz (ContentValidator 10.18 ERROR üretir ve
-  /// content dosyasının kaydını bloklar) — menüde de seçilebilir görünmemeli.
-  /// A ve B zaten zorunlu alanlar; kısıt yalnızca opsiyonel C/D için geçerli.
+  /// An empty option cannot be the correct answer (ContentValidator 10.18
+  /// errors and blocks the content file's save), so the menu greys it out.
+  ///
+  /// All four options are required fields (10.21) and Save already rejects
+  /// an empty one; the greying stays as a hint while C/D are still being
+  /// filled in. It is not applied to A/B: A is the initial selection, and a
+  /// disabled selected value on a fresh form would only be noise.
   DropdownMenuItem<String> _optionItem(
     String value,
     TextEditingController controller, {
-    required bool optional,
+    required bool disableWhenEmpty,
   }) {
-    final isEmpty = optional && controller.text.trim().isEmpty;
+    final isEmpty = disableWhenEmpty && controller.text.trim().isEmpty;
     return DropdownMenuItem(
       value: value,
       enabled: !isEmpty,
@@ -169,15 +174,27 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
           TextFormField(
             controller: _optionCController,
             decoration: const InputDecoration(
-              labelText: 'Option C',
+              labelText: 'Option C *',
             ),
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'Option C must not be empty';
+              }
+              return null;
+            },
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _optionDController,
             decoration: const InputDecoration(
-              labelText: 'Option D',
+              labelText: 'Option D *',
             ),
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'Option D must not be empty';
+              }
+              return null;
+            },
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
@@ -186,10 +203,10 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
               labelText: 'Correct Option *',
             ),
             items: [
-              _optionItem('A', _optionAController, optional: false),
-              _optionItem('B', _optionBController, optional: false),
-              _optionItem('C', _optionCController, optional: true),
-              _optionItem('D', _optionDController, optional: true),
+              _optionItem('A', _optionAController, disableWhenEmpty: false),
+              _optionItem('B', _optionBController, disableWhenEmpty: false),
+              _optionItem('C', _optionCController, disableWhenEmpty: true),
+              _optionItem('D', _optionDController, disableWhenEmpty: true),
             ],
             onChanged: (value) {
               if (value != null) setState(() => _correctOption = value);
@@ -198,9 +215,10 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
               if (value == null || !['A', 'B', 'C', 'D'].contains(value)) {
                 return 'Correct option must be A, B, C, or D';
               }
-              // Option C/D zorunlu değil; boş bir şıkkı doğru cevap yapmak
-              // ContentValidator'da ERROR üretip content dosyasının tamamının
-              // kaydını bloklar. Formda durdur.
+              // Making an empty option the correct answer is a 10.18 error
+              // that blocks auto-save of the whole content file. The option
+              // fields reject it too (10.21); this message names the cause
+              // right at the dropdown.
               final target = {
                 'A': _optionAController,
                 'B': _optionBController,

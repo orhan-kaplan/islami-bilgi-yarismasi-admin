@@ -67,7 +67,7 @@ Veri modellerini JSON string'lerine dönüştürür. Ana uygulamanın beklediği
 List<ValidationIssue> validateAll(ContentState state)
 ```
 
-### Error-Level Kurallar (22 kural)
+### Error-Level Kurallar (23 kural)
 
 | # | Kural | Açıklama |
 |---|-------|----------|
@@ -88,11 +88,12 @@ List<ValidationIssue> validateAll(ContentState state)
 | 15 | content_file existence | Kitabın `content_file`'ı contentFiles map'inde bulunmalı |
 | 16 | asset_image prefix | `asset_image` yolları "assets/" ile başlamalı |
 | 17 | Required fields non-empty | Zorunlu alanlar boş string olmamalı |
-| 18 | correct_option non-empty option | `correct_option`'ın işaret ettiği option boş string olamaz (uygulama harfi index'e çevirip o option'ı doğru cevap olarak gösterir) |
+| 18 | correct_option non-empty option | `correct_option`'ın işaret ettiği option boş string olamaz (uygulama harfi index'e çevirip o option'ı doğru cevap olarak gösterir); yalnızca boşluktan oluşan metin de boş sayılır |
 | 19 | Question type whitelist | `type`, uygulamanın render edebildiği 4 tipten biri olmalı; aksi halde diğer tüm tip-bazlı kurallar atlanır |
-| 20 | sorting: dört öğe de dolu | `sorting` sorularında `option_c`/`option_d` boş olamaz (uygulama tüm 4 option'ı karıştırıp karşılaştırır) |
+| 20 | sorting: dört öğe de dolu | `sorting` sorularında `option_c`/`option_d` boş olamaz; yalnızca boşluktan oluşan metin de boş sayılır (uygulama tüm 4 option'ı karıştırıp karşılaştırır) |
 | 21 | Question ID unique (global) | Her soru pozitif ve TÜM kitaplar genelinde benzersiz bir `id` taşımalı; eksik ID de hatadır (mobil uygulama kullanıcı verisini ve içerik güncellemesini bu ID'ye bağlar) |
 | 22 | One reward per book | Aynı `unlock_book_id`'ye birden fazla ödül bağlanamaz (mobil kitap ödülünü tek satır bekleyerek okur) |
+| 23 | multiple_choice: 4 dolu şık | `multiple_choice` sorularda (`type` yoksa varsayılan da budur) `option_c`/`option_d` boş veya yalnızca boşluk olamaz (uygulama her zaman dört şık kartı çizer) |
 
 ### Warning-Level Kurallar (4 kural)
 
@@ -361,7 +362,7 @@ sonraki_soru_metni
 
 ### Doğrulayıcıyla aynı kurallar
 
-Normalizasyondan sonra her soru `ContentValidator.questionRequiredFieldViolations` ve `ContentValidator.questionRuleViolations` ile — validasyon ekranının kullandığı **aynı** soru kurallarıyla — kontrol edilir (zorunlu alanlar, eşleştirmede tam bir `|`, sıralamada dört dolu öğe, `correct_option`'ın boş şıkkı göstermemesi, tip listesi…). İhlal varsa soru eklenmez, mesajları `BulkImportError.reason`'a yazılır. Eskiden toplu ekleme daha gevşek kontroller kullanıyordu: doğrulayıcının reddettiği bir soru eklenince tüm content dosyasının auto-save'i elle düzeltilene kadar bloklanıyordu.
+Normalizasyondan sonra her soru `ContentValidator.questionRequiredFieldViolations` ve `ContentValidator.questionRuleViolations` ile — validasyon ekranının kullandığı **aynı** soru kurallarıyla — kontrol edilir (zorunlu alanlar, eşleştirmede tam bir `|`, sıralamada dört dolu öğe, çoktan seçmelide dört dolu şık, `correct_option`'ın boş şıkkı göstermemesi, tip listesi…). İhlal varsa soru eklenmez, mesajları `BulkImportError.reason`'a yazılır. Eskiden toplu ekleme daha gevşek kontroller kullanıyordu: doğrulayıcının reddettiği bir soru eklenince tüm content dosyasının auto-save'i elle düzeltilene kadar bloklanıyordu.
 
 ### BulkImportResult Yapısı
 

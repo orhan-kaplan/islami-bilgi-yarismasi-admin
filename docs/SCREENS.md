@@ -165,8 +165,8 @@ Column
 - Create modundaki formlarda silme butonu yoktur.
 
 **Formların kaydı bloklayan içeriği engellemesi:**
-- `MultipleChoiceForm`: Option C/D zorunlu değil, ama boş bir şıkkı `correct_option`
-  olarak seçmek reddedilir — bkz. VALIDATION_RULES.md kural 20.
+- `MultipleChoiceForm`: Option C/D zorunludur (boş veya boşluktan oluşan değer reddedilir);
+  boş bir şıkkı `correct_option` olarak seçmek de reddedilir — bkz. VALIDATION_RULES.md kural 20 ve 23.
 - `LevelForm` / `BookForm`: inline görsel seçici, yüklemeden sonra ContentState'e
   yazmadan önce formu `validate()` eder. Form geçersizse görsel sunucuya yüklenmiştir
   ama modele işlenmez; kullanıcıya alanları düzeltip Save'e basması söylenir.

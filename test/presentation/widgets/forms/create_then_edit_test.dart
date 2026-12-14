@@ -91,6 +91,9 @@ void main() {
     await fill(tester, 'Question Text *', 'Yeni soru');
     await fill(tester, 'Option A *', 'Şık A');
     await fill(tester, 'Option B *', 'Şık B');
+    // All four options are required for multiple_choice (validator 10.21).
+    await fill(tester, 'Option C *', 'Şık C');
+    await fill(tester, 'Option D *', 'Şık D');
 
     await tester.tap(find.widgetWithText(FilledButton, 'Save Question'));
     await tester.pumpAndSettle();

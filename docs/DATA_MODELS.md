@@ -100,8 +100,8 @@ Bir quiz sorusunu temsil eder. 4 soru tipi desteklenir: `multiple_choice`, `true
 | `questionText` | `String` | `question_text` | Soru metni |
 | `optionA` | `String` | `option_a` | A şıkkı |
 | `optionB` | `String` | `option_b` | B şıkkı |
-| `optionC` | `String` | `option_c` | C şıkkı (true_false'da boş) |
-| `optionD` | `String` | `option_d` | D şıkkı (true_false'da boş) |
+| `optionC` | `String` | `option_c` | C şıkkı (true_false'da boş; multiple_choice ve sorting'de zorunlu) |
+| `optionD` | `String` | `option_d` | D şıkkı (true_false'da boş; multiple_choice ve sorting'de zorunlu) |
 | `correctOption` | `String` | `correct_option` | Doğru cevap: "A", "B", "C", "D" |
 | `explanation` | `String?` | `explanation` | Opsiyonel açıklama |
 | `type` | `String` | `type` | Soru tipi (varsayılan: "multiple_choice") |

@@ -455,7 +455,7 @@ class ContentValidator {
   }
 
   // ──────────────────────────────────────────────────────────────────
-  // 10.9, 10.10, 10.11, 10.12, 10.18  Question-level checks
+  // 10.9–10.12, 10.18–10.21  Question-level checks
   // ──────────────────────────────────────────────────────────────────
   void _validateQuestions(ContentState state, List<ValidationIssue> issues) {
     for (final entry in state.contentFiles.entries) {
@@ -479,7 +479,10 @@ class ContentValidator {
   }
 
   /// The type-specific rules for a single question (10.9, 10.10, 10.11,
-  /// 10.12, 10.18, 10.19, 10.20), independent of where it sits.
+  /// 10.12, 10.18, 10.19, 10.20, 10.21), independent of where it sits.
+  ///
+  /// "Empty" in 10.18, 10.20 and 10.21 includes whitespace-only text: the
+  /// app renders it as a blank option just the same.
   ///
   /// Shared with [BulkImporter] so bulk add cannot accept a question this
   /// validator rejects — such a question blocks auto-save of its whole file.
@@ -510,7 +513,8 @@ class ContentValidator {
 
     // 10.18 — correct_option must point at an option that has text.
     // The app maps the letter to an index and renders that option as the
-    // right answer; an empty string there is an unpickable answer.
+    // right answer; an empty (or whitespace-only) string there is an
+    // unpickable answer.
     final options = {
       'A': q.optionA,
       'B': q.optionB,
@@ -518,7 +522,7 @@ class ContentValidator {
       'D': q.optionD,
     };
     final answer = options[q.correctOption];
-    if (answer != null && answer.isEmpty) {
+    if (answer != null && answer.trim().isEmpty) {
       add(
         'correct_option',
         'correct_option "${q.correctOption}" points at an empty '
@@ -569,6 +573,25 @@ class ContentValidator {
       );
     }
 
+    // 10.21 — multiple_choice: the app always renders four option cards,
+    // so an empty or whitespace-only option_c/option_d is a blank answer
+    // the player can tap. option_a/option_b are required for every type by
+    // the 10.17 required-field check.
+    if (q.type == 'multiple_choice') {
+      for (final optEntry in {
+        'option_c': q.optionC,
+        'option_d': q.optionD,
+      }.entries) {
+        if (optEntry.value.trim().isEmpty) {
+          add(
+            optEntry.key,
+            'multiple_choice question must have four non-empty options — '
+                '${optEntry.key} is empty',
+          );
+        }
+      }
+    }
+
     // 10.20 — sorting: the app shuffles all four options and compares
     // the whole list, so an empty item is an unsolvable question.
     if (q.type == 'sorting') {
@@ -576,7 +599,7 @@ class ContentValidator {
         'option_c': q.optionC,
         'option_d': q.optionD,
       }.entries) {
-        if (optEntry.value.isEmpty) {
+        if (optEntry.value.trim().isEmpty) {
           add(
             optEntry.key,
             'sorting question must have four non-empty items — '

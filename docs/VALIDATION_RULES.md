@@ -32,11 +32,12 @@ Warning-level kurallar ikisini de bloklamaz.
 | 15 | content_file existence | Kitabın `content_file` alanı sadece dosya adı olmalı (path prefix yok) ve contentFiles map'inde bulunmalı | `books.json` | `$[0].content_file` |
 | 16 | asset_image prefix | `asset_image` yolları "assets/" ile başlamalı (books, levels, rewards) | `books.json` | `$[0].asset_image` |
 | 17 | Required fields non-empty | Zorunlu alanlar boş string olmamalı (series.name, book.title/description/content_file, level.title/category_name, question.question_text/option_a/option_b/correct_option, reward.title/description/asset_image, hadith.text/source) | çeşitli | `$[0].title` |
-| 18 | sorting: 4 dolu item | `sorting` tipindeki sorularda `option_c` ve `option_d` boş olamaz (uygulama dört option'ı karıştırıp tüm listeyi karşılaştırır) | `content/book_1.json` | `$.levels[2].questions[0].option_c` |
+| 18 | sorting: 4 dolu item | `sorting` tipindeki sorularda `option_c` ve `option_d` boş olamaz; yalnızca boşluktan oluşan metin de boş sayılır (uygulama dört option'ı karıştırıp tüm listeyi karşılaştırır) | `content/book_1.json` | `$.levels[2].questions[0].option_c` |
 | 19 | type whitelist | `type` yalnızca `multiple_choice`, `true_false`, `matching`, `sorting` olabilir (uygulama tanımadığı tipi sessizce çoktan seçmeliye düşürür) | `content/book_1.json` | `$.levels[0].questions[1].type` |
-| 20 | correct_option dolu şıkka işaret etmeli | `correct_option`'ın gösterdiği `option_x` boş string olamaz — uygulama harfi index'e çevirip o option'ı doğru cevap diye render eder, boş string seçilemeyen bir cevaptır. `option_c`/`option_d` zorunlu olmadığı için en sık buradan kaçar | `content/book_1.json` | `$.levels[0].questions[2].correct_option` |
+| 20 | correct_option dolu şıkka işaret etmeli | `correct_option`'ın gösterdiği `option_x` boş string olamaz (yalnızca boşluktan oluşan metin de boş sayılır) — uygulama harfi index'e çevirip o option'ı doğru cevap diye render eder, boş string seçilemeyen bir cevaptır. `true_false` sorularda `option_c`/`option_d` boş olduğu için en sık buradan kaçar (C/D gösteren doğru-yanlış sorusu) | `content/book_1.json` | `$.levels[0].questions[2].correct_option` |
 | 21 | Question ID unique (global) | Her sorunun pozitif tamsayı bir `id`'si olmalı ve ID'ler tüm kitaplar genelinde benzersiz olmalı. Eksik ID de hatadır. Çakışma, level ID'deki gibi ID'yi taşıyan **her** content dosyasına raporlanır | `content/book_1.json` | `$.levels[0].questions[2].id` |
 | 22 | One reward per book | Aynı `unlock_book_id`'ye birden fazla ödül bağlanamaz; çakışan **her** ödüle raporlanır. Mobil uygulama kitabın ödülünü tek satır bekleyerek okur — ikinci ödül kitap bitişinde sonuç ekranını kilitliyordu. Ödül formları zaten ödülü olan kitapları listelemez (`booksAvailableForReward`) | `rewards.json` | `$[2].unlock_book_id` |
+| 23 | multiple_choice: 4 dolu şık | `multiple_choice` tipindeki sorularda (`type` hiç yazılmamışsa varsayılan da `multiple_choice`'tır) `option_c` ve `option_d` boş olamaz; yalnızca boşluktan oluşan metin de boş sayılır — uygulama her zaman dört şık kartı çizer, boş şık oyuncunun dokunup can kaybedebileceği boş bir karttır. `BulkImporter` aynı kuralı paylaşır | `content/book_1.json` | `$.levels[0].questions[0].option_c` |
 
 ## Warning-Level Kurallar
 
@@ -106,7 +107,8 @@ tamamının kaydını bloklayan içeriğin en baştan üretilmemesi için:
 
 | Kural | Nerede durdurulur |
 |-------|-------------------|
-| 20 — correct_option dolu şıkka işaret etmeli | `MultipleChoiceForm` dropdown validator'ı boş `option_x` seçimini reddeder |
+| 20 — correct_option dolu şıkka işaret etmeli | `MultipleChoiceForm` dropdown validator'ı boş `option_x` seçimini reddeder; dropdown boş C/D öğesini devre dışı bırakır |
+| 23 — multiple_choice: 4 dolu şık | `MultipleChoiceForm` Option C/D alanları zorunludur (etiket `Option C *`/`Option D *`); boş veya boşluktan oluşan değer `Option X must not be empty` ile reddedilir |
 | 17 — zorunlu alanlar boş olamaz (level/kitap) | `LevelForm`/`BookForm` hem Save'de hem görsel seçici commit'inde `validate()` çalıştırır |
 
 Bu kapılar validator'ın yerini almaz; import ve elle düzenlenmiş JSON hâlâ
