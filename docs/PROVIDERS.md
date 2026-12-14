@@ -42,7 +42,7 @@ contentStateProvider (StateNotifierProvider)
     ├── searchResultProvider (← searchQueryProvider)
     ├── changelogProvider (← savedBaselineProvider)
     ├── duplicateCheckProvider(params)
-    └── validationResultsProvider
+    └── validationResultsProvider (← gameConfigProvider.quiz.lives)
             └── allValidationResultsProvider (← + missingAssetValidationProvider)
                     ├── validationErrorsProvider
                     ├── validationWarningsProvider
@@ -137,8 +137,8 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 #### `validationResultsProvider`
 - **Tip**: `Provider<List<ValidationIssue>>`
 - **Dosya**: `validation_providers.dart`
-- **Bağımlılık**: `contentStateProvider`
-- **Açıklama**: `ContentValidator().validateAll(state)` çalıştırır, tüm issue'ları döndürür
+- **Bağımlılık**: `contentStateProvider`, `gameConfigProvider` (yalnızca `select((c) => c.quiz.lives)`)
+- **Açıklama**: `ContentValidator().validateAll(state, lives: lives)` çalıştırır, tüm issue'ları döndürür. `lives` yalnızca "Level shorter than lives" (11.7) uyarısı içindir; sadece o alan izlendiği için ilgisiz game config düzenlemeleri validator'ı yeniden çalıştırmaz. Kural yalnızca uyarı ürettiğinden `lives` değişimi content dosyalarının kaydedilebilirliğini değiştirmez, ama içerik health score'unu değiştirebilir
 
 #### `validationErrorsProvider`
 - **Tip**: `Provider<List<ValidationIssue>>`

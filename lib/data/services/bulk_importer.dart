@@ -283,10 +283,7 @@ class BulkImporter {
     List<QuestionModel> valid,
     List<BulkImportError> errors,
   ) {
-    final violations = [
-      ...ContentValidator.questionRequiredFieldViolations(question),
-      ...ContentValidator.questionRuleViolations(question),
-    ];
+    final violations = ContentValidator.questionViolations(question);
     if (violations.isEmpty) {
       valid.add(question);
       return;

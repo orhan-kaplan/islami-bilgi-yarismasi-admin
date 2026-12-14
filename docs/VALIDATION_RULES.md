@@ -46,7 +46,7 @@ Warning-level kurallar ikisini de bloklamaz.
 
 ## Warning-Level Kurallar
 
-Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir.
+Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir. Kural 7 (11.7) `quiz.lives` değerine bağlı olduğundan Game Config ekranında `lives` değiştirmek içerik health score'unu da değiştirebilir.
 
 | # | Kural Adı | Açıklama | sourceFile | jsonPath Örneği |
 |---|-----------|----------|------------|-----------------|
@@ -55,6 +55,9 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir.
 | 3 | Missing asset file | `asset_image` (books/levels/rewards) sunucudaki dosya sisteminde bulunamıyor | ilgili dosya (`books.json`/`content/*.json`/`rewards.json`) | `$[0].asset_image` |
 | 4 | Level without questions | Level'ın hiç sorusu yok. Uygulamada "Soru bulunamadı." gösterir ve hiç tamamlanamaz: sonraki level'lar, sonraki kitap ve kitabın ödülü kilitli kalır. Yeni oluşturulan level soru eklenene kadar boş olduğu için hata değil uyarıdır | `content/book_1.json` | `$.levels[3].questions` |
 | 5 | Book without levels | Kitabın content dosyası boş. Kitap hiç tamamlanmış sayılmaz; serideki sonraki kitaplar kilitli kalır | `content/book_4.json` | `$.levels` |
+| 6 | Orphan content file (11.6) | Hiçbir kitabın `content_file`'ı tarafından adlandırılmayan content dosyası: uygulama yalnızca kitapların adlandırdığı dosyaları okur, bu yüzden dosya oyunculara hiç ulaşmaz (ör. kitabı silindikten sonra diskte kalan dosya ya da level'ları başka bir kitaba ait olduğunu söyleyen dosya). Dosya başına tek issue; mesaj level'ların hangi kitap(lar)a ait olduğunu iddia ettiğini ve elle düzeltmeyi (diskte dosyayı sil/yeniden adlandır ya da bir kitabın `content_file`'ını bu dosyaya ayarla) söyler. Admin aracı iki nedeni de düzeltemediği (level'ın `book_id`'si ve kitabın `content_file`'ı düzenlenemez) için error değil uyarıdır; error olsaydı ZIP export'u ve dosyanın auto-save'ini kalıcı olarak bloklardı. Kök nedeni başka kural zaten raporluyorsa **atlanır**: dosyanın level'ları var ve hiçbiri mevcut bir kitabı göstermiyorsa (10.2); bir level'ın kitabının `content_file`'ı eksikse (10.13) ya da başka bir kitapla paylaşılıyorsa (birden fazla kitabın aynı `content_file`'ı göstermesi, error); veya dosya adı, eksik bir `content_file` ile harf ve path prefix'i yok sayılarak eşleşiyorsa (10.13, ör. `book_1.json` için `Book_1.json` ya da `content/book_1.json`) | `content/book_9.json` | `$` |
+| 7 | Level shorter than lives (11.7) | Level'ın soru sayısı can sayısından (`game_config.json` → `quiz.lives`) az, yani hiç yanlışsız bile başarısız olunamaz; yıldız yalnızca kalan canlardan geldiği için level anlamsızlaşır. Yalnızca `validateAll`'a `lives` verilirse çalışır (`validationResultsProvider` verir; `ZipExporter` vermez). 0 soruluk level'lar bu kurala değil kural 4'e (11.5) aittir | `content/book_1.json` | `$.levels[0].questions` |
+| 8 | Book without reward (11.8) | Hiçbir ödülün `unlock_book_id`'si göstermediği kitap: kitabı bitirmek rozet açmaz. Yeni kitabın ödülü oluşturulana kadar ödülü olmadığı için hata değil uyarıdır | `books.json` | `$[2]` |
 
 ### Missing asset file kontrolü — `ContentValidator`'ın dışında
 

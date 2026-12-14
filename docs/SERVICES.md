@@ -64,8 +64,16 @@ Veri modellerini JSON string'lerine dönüştürür. Ana uygulamanın beklediği
 ### Ana Metot
 
 ```dart
-List<ValidationIssue> validateAll(ContentState state)
+List<ValidationIssue> validateAll(ContentState state, {int? lives})
 ```
+
+`lives` (`game_config.json` → `quiz.lives`) `ContentState`'in parçası olmadığı için ayrı verilir; yalnızca `lives` verilirse "Level shorter than lives" (11.7) kuralı çalışır. `validationResultsProvider` verir, `ZipExporter` vermez.
+
+```dart
+static List<QuestionRuleViolation> questionViolations(QuestionModel q)
+```
+
+Tek bir sorunun tüm ihlalleri: zorunlu alan kontrolü (10.17, `questionRequiredFieldViolations`) + tip-bazlı kurallar (`questionRuleViolations`). Tip-bazlı kurallar boş zorunlu alanı atladığı için iki yarı tek başına eksiktir; `validateAll` dışında bir soruyu kontrol eden çağıranlar (ör. `BulkImporter`) bunu kullanmalıdır.
 
 ### Error-Level Kurallar (28 kural)
 
@@ -102,7 +110,7 @@ List<ValidationIssue> validateAll(ContentState state)
 
 Tekrar kurallarında fazladan her kopya için ayrı issue üretilir; boş alanlar tekrar sayılmaz. Karşılaştırma modları `ValidationRules` sabitlerinden, mantık `lib/core/utils/text_comparison.dart`'tan gelir. Not: tablo numaraları kod yorumlarındaki kural id'lerinden (10.x) farklıdır; çapraz referans için satırlarda id verilmiştir.
 
-### Warning-Level Kurallar (4 kural)
+### Warning-Level Kurallar (7 kural)
 
 | # | Kural | Açıklama |
 |---|-------|----------|
@@ -110,6 +118,9 @@ Tekrar kurallarında fazladan her kopya için ayrı issue üretilir; boş alanla
 | 2 | Duplicate question_text | Whitespace normalize edildikten sonra aynı soru metni birden fazla yerde |
 | 3 | Level without questions | Sorusuz level uygulamada hiç tamamlanamaz; sonraki level'lar, sonraki kitap ve kitabın ödülü kilitli kalır |
 | 4 | Book without levels | Levelsiz kitap hiç tamamlanmış sayılmaz; serideki sonraki kitaplar kilitli kalır |
+| 5 | Orphan content file (11.6) | Hiçbir kitabın adlandırmadığı content dosyası uygulamaya hiç yüklenmez; dosya başına tek issue, mesaj ilgili kitap(lar)ı ve elle düzeltmeyi içerir. Kök nedeni 10.2, 10.13 veya çoklu-referans kuralı zaten raporluyorsa atlanır (harf/path-prefix duyarsız ad eşleşmesi dahil) |
+| 6 | Level shorter than lives (11.7) | Soru sayısı `lives`'tan az olan level başarısız olunamaz; yalnızca `lives` verilirse çalışır, 0 soruluk level'lar kural 3'e (11.5) aittir |
+| 7 | Book without reward (11.8) | Hiçbir ödülün `unlock_book_id`'si göstermediği kitap: bitirmek rozet açmaz |
 
 ### ValidationIssue Yapısı
 
@@ -193,7 +204,7 @@ Uint8List exportZip(
 
 ### Çalışma Akışı
 
-1. `ContentValidator.validateAll(state)` çalıştırılır
+1. `ContentValidator.validateAll(state)` çalıştırılır (`lives` verilmez, dolayısıyla 11.7 çalışmaz; kural yalnızca uyarı ürettiği için export sonucu etkilenmez)
 2. Error-level issue varsa → `ValidationBlockedExportException` fırlatılır
 3. Warning-level issue'lar export'u **bloklamaz**
 4. `JsonSerializer` ile tüm modeller JSON'a dönüştürülür
@@ -369,7 +380,7 @@ sonraki_soru_metni
 
 ### Doğrulayıcıyla aynı kurallar
 
-Normalizasyondan sonra her soru `ContentValidator.questionRequiredFieldViolations` ve `ContentValidator.questionRuleViolations` ile — validasyon ekranının kullandığı **aynı** soru kurallarıyla — kontrol edilir (zorunlu alanlar, eşleştirmede tam bir `|` ve iki yanın dolu olması ile sol/sağ yarıların benzersizliği, sıralamada dört dolu ve benzersiz öğe, çoktan seçmelide dört dolu ve farklı şık, true_false'ta sabit `Doğru`/`Yanlış` metinleri, `correct_option`'ın boş şıkkı göstermemesi, tip listesi…). İhlal varsa soru eklenmez, mesajları `BulkImportError.reason`'a yazılır. Eskiden toplu ekleme daha gevşek kontroller kullanıyordu: doğrulayıcının reddettiği bir soru eklenince tüm content dosyasının auto-save'i elle düzeltilene kadar bloklanıyordu.
+Normalizasyondan sonra her soru `ContentValidator.questionViolations` (zorunlu alan kontrolü + tip-bazlı kurallar) ile — validasyon ekranının kullandığı **aynı** soru kurallarıyla — kontrol edilir (zorunlu alanlar, eşleştirmede tam bir `|` ve iki yanın dolu olması ile sol/sağ yarıların benzersizliği, sıralamada dört dolu ve benzersiz öğe, çoktan seçmelide dört dolu ve farklı şık, true_false'ta sabit `Doğru`/`Yanlış` metinleri, `correct_option`'ın boş şıkkı göstermemesi, tip listesi…). İhlal varsa soru eklenmez, mesajları `BulkImportError.reason`'a yazılır. Eskiden toplu ekleme daha gevşek kontroller kullanıyordu: doğrulayıcının reddettiği bir soru eklenince tüm content dosyasının auto-save'i elle düzeltilene kadar bloklanıyordu.
 
 ### BulkImportResult Yapısı
 
@@ -601,7 +612,7 @@ class PreviewResultServerError extends PreviewResult { final String message; }
 
 `GameConfigState` üzerinde yapısal/semantik kuralları kontrol eder — `ContentValidator`'ın game_config.json karşılığı. Game Config ekranında ve `gameConfigAutoSaveProvider` tarafından kayıt öncesi gate olarak kullanılır (`game_config_auto_save_providers.dart:66`).
 
-`ContentValidator.validateAll`'dan farklı olarak `ValidationIssue`/severity üretmez: dönen her string bloklayıcıdır, warning-level bir ayrım yoktur. `SaveGating` de kullanmaz — auto-save controller listenin boş olup olmadığına doğrudan bakar. Bu kanal `validationResultsProvider`/`healthScoreProvider`'a dahil değildir; içerik health score'unu etkilemez, yalnızca kendi ekranını ve kendi auto-save'ini gate'ler. Lottie kısa-yol kontrolü için `feedback_validator.dart`'taki `isValidLottieShortPath`'i paylaşır.
+`ContentValidator.validateAll`'dan farklı olarak `ValidationIssue`/severity üretmez: dönen her string bloklayıcıdır, warning-level bir ayrım yoktur. `SaveGating` de kullanmaz — auto-save controller listenin boş olup olmadığına doğrudan bakar. Bu kanalın hataları `validationResultsProvider`/`healthScoreProvider`'a girmez; yalnızca kendi ekranını ve kendi auto-save'ini gate'ler. Tek bağ ters yöndedir: `validationResultsProvider` game config'ten yalnızca `quiz.lives` değerini okur (11.7 uyarısı için), dolayısıyla `lives` değişimi içerik health score'unu etkileyebilir. Lottie kısa-yol kontrolü için `feedback_validator.dart`'taki `isValidLottieShortPath`'i paylaşır.
 
 ### Ana Metot
 

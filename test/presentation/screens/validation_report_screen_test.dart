@@ -184,7 +184,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final header = tester.widget<Text>(find.text('Warnings (1)'));
+      // Two warnings: the missing cover asset and the book having no
+      // reward (validator rule 11.8).
+      final header = tester.widget<Text>(find.text('Warnings (2)'));
       expect(header.style?.color, AdminSemanticColors.light.warning);
       expect(header.style?.color, isNot(Colors.orange));
     });

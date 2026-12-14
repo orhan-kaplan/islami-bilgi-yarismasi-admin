@@ -1,5 +1,6 @@
 import '../../core/constants/validation_rules.dart';
 import '../../core/utils/text_comparison.dart';
+import '../models/book_model.dart';
 import '../models/content_state.dart';
 import '../models/question_model.dart';
 
@@ -60,7 +61,14 @@ class QuestionRuleViolation {
 
 class ContentValidator {
   /// Runs **all** error-level and warning-level checks and returns every issue found.
-  List<ValidationIssue> validateAll(ContentState state) {
+  ///
+  /// [lives] (`quiz.lives` from `game_config.json`) is not part of
+  /// [ContentState] — the game config has its own state and validator — so
+  /// the rule that depends on it (11.7) only runs when it is given.
+  List<ValidationIssue> validateAll(
+    ContentState state, {
+    int? lives,
+  }) {
     final issues = <ValidationIssue>[];
 
     // Error-level checks
@@ -84,6 +92,11 @@ class ContentValidator {
     _validateEmptyExplanation(state, issues);
     _validateDuplicateQuestionText(state, issues);
     _validateEmptyLevelsAndBooks(state, issues);
+    _validateOrphanContentFiles(state, issues);
+    if (lives != null) {
+      _validateLevelsShorterThanLives(state, lives, issues);
+    }
+    _validateBooksWithoutReward(state, issues);
 
     return issues;
   }
@@ -492,8 +505,9 @@ class ContentValidator {
   /// correct_option is a missing required field, reported once by
   /// [questionRequiredFieldViolations] (10.17). The rules here skip such a
   /// field instead of restating "it is empty" as a second error (10.9,
-  /// 10.11, 10.12, 10.18 and 10.25 would otherwise all fire on it), so every
-  /// caller must run both checks — [validateAll] and [BulkImporter] do.
+  /// 10.11, 10.12, 10.18 and 10.25 would otherwise all fire on it), so this
+  /// list alone is incomplete: outside [validateAll], use
+  /// [questionViolations], which runs both checks.
   ///
   /// Shared with [BulkImporter] so bulk add cannot accept a question this
   /// validator rejects — such a question blocks auto-save of its whole file.
@@ -731,6 +745,17 @@ class ContentValidator {
     }
     return violations;
   }
+
+  /// Every violation of a single question: the required-field check (10.17)
+  /// followed by the type-specific rules ([questionRuleViolations]).
+  ///
+  /// The rules skip blank required fields so they are reported only once,
+  /// which means neither half is complete on its own. Callers that check a
+  /// question outside [validateAll] (e.g. [BulkImporter]) must use this.
+  static List<QuestionRuleViolation> questionViolations(QuestionModel q) => [
+        ...questionRequiredFieldViolations(q),
+        ...questionRuleViolations(q),
+      ];
 
   /// Required question fields (part of 10.17): question_text, option_a,
   /// option_b, correct_option. Whitespace-only text counts as empty — the
@@ -1093,6 +1118,160 @@ class ContentValidator {
           ));
         }
       }
+    }
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // 11.6  Content file no book names
+  // ──────────────────────────────────────────────────────────────────
+  /// The mobile app's seeder only reads the content files that books name,
+  /// so any other file never reaches players — e.g. a file left on disk
+  /// after its book was removed, or one whose levels say they belong to a
+  /// book that loads a different file.
+  ///
+  /// A warning, not an error: the admin tool can fix neither cause (the file
+  /// is not reachable from the content tree, and neither a level's book_id
+  /// nor a book's content_file is editable), so an error would block ZIP
+  /// export and keep the file's auto-save failing for good. One issue per
+  /// file; the message names the manual fix.
+  ///
+  /// Skipped where another rule already reports the root cause:
+  /// - the file has levels and none of them names an existing book: 10.2
+  ///   reports every such level;
+  /// - the file could be the one a misdirected book meant to load: a level
+  ///   names a book whose content_file is missing (10.13) or shared with
+  ///   another book (multi-reference, 10.17), or the file name matches a
+  ///   missing content_file ignoring case and any path prefix (10.13, e.g.
+  ///   `Book_1.json` or `content/book_1.json` for `book_1.json`).
+  void _validateOrphanContentFiles(
+    ContentState state,
+    List<ValidationIssue> issues,
+  ) {
+    final booksByFile = <String, List<BookModel>>{};
+    for (final b in state.books) {
+      booksByFile.putIfAbsent(b.contentFile, () => []).add(b);
+    }
+    final booksById = {for (final b in state.books) b.id: b};
+
+    // Books that do not load a file of their own; 10.13 / 10.17 report them.
+    final misdirectedBookIds = <int>{};
+    final missingNames = <String>{};
+    for (final entry in booksByFile.entries) {
+      final missing = !state.contentFiles.containsKey(entry.key);
+      if (missing) missingNames.add(_baseNameLower(entry.key));
+      if (missing || entry.value.length > 1) {
+        misdirectedBookIds.addAll(entry.value.map((b) => b.id));
+      }
+    }
+
+    for (final entry in state.contentFiles.entries) {
+      final file = entry.key;
+      if (booksByFile.containsKey(file)) continue;
+      final levels = entry.value;
+      if (missingNames.contains(_baseNameLower(file))) continue;
+      if (levels.any((l) => misdirectedBookIds.contains(l.bookId))) continue;
+
+      // Existing books the levels name, in first-mention order.
+      final claimed = <int, BookModel>{};
+      for (final level in levels) {
+        final book = booksById[level.bookId];
+        if (book != null) claimed.putIfAbsent(book.id, () => book);
+      }
+      if (levels.isNotEmpty && claimed.isEmpty) continue;
+
+      final fix =
+          'Fix it on disk: delete or rename the file, or set a '
+          "book's content_file to \"$file\" in books.json";
+      final String message;
+      if (levels.isEmpty) {
+        message =
+            'Content file "$file" has no levels and is named by no '
+            'book, so the app never loads it. $fix';
+      } else {
+        final owners = claimed.values
+            .map(
+              (b) =>
+                  '"${b.title}" (ID ${b.id}), which loads '
+                  '"${b.contentFile}"',
+            )
+            .join('; ');
+        final levelCount = levels.length == 1
+            ? 'its only level'
+            : 'its ${levels.length} levels';
+        final bookWord = claimed.length == 1 ? 'book' : 'books';
+        message =
+            'Content file "$file" is named by no book, so the app '
+            'never loads it and players never see $levelCount. Its '
+            'levels belong to $bookWord $owners. $fix';
+      }
+      issues.add(
+        ValidationIssue(
+          severity: ValidationSeverity.warning,
+          sourceFile: 'content/$file',
+          jsonPath: '\$',
+          message: message,
+        ),
+      );
+    }
+  }
+
+  static String _baseNameLower(String path) =>
+      path.split(RegExp(r'[/\\]')).last.toLowerCase();
+
+  // ──────────────────────────────────────────────────────────────────
+  // 11.7  Level with fewer questions than lives
+  // ──────────────────────────────────────────────────────────────────
+  /// Stars come only from lives left at the end; a level with fewer
+  /// questions than lives cannot be failed, even by answering every
+  /// question wrong. Levels without questions are 11.5's.
+  void _validateLevelsShorterThanLives(
+    ContentState state,
+    int lives,
+    List<ValidationIssue> issues,
+  ) {
+    for (final entry in state.contentFiles.entries) {
+      final fileName = 'content/${entry.key}';
+      final levels = entry.value;
+      for (var i = 0; i < levels.length; i++) {
+        final count = levels[i].questions.length;
+        if (count == 0 || count >= lives) continue;
+        issues.add(
+          ValidationIssue(
+            severity: ValidationSeverity.warning,
+            sourceFile: fileName,
+            jsonPath: '\$.levels[$i].questions',
+            message:
+                'Level "${levels[i].title}" has $count question(s) but '
+                'players have $lives lives: the level cannot be failed',
+          ),
+        );
+      }
+    }
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // 11.8  Book without a reward
+  // ──────────────────────────────────────────────────────────────────
+  /// Finishing a book with no reward shows no badge. A warning, not an
+  /// error: a new book has no reward until one is created for it.
+  void _validateBooksWithoutReward(
+    ContentState state,
+    List<ValidationIssue> issues,
+  ) {
+    final rewarded = state.rewards.map((r) => r.unlockBookId).toSet();
+    for (var i = 0; i < state.books.length; i++) {
+      final b = state.books[i];
+      if (rewarded.contains(b.id)) continue;
+      issues.add(
+        ValidationIssue(
+          severity: ValidationSeverity.warning,
+          sourceFile: 'books.json',
+          jsonPath: '\$[$i]',
+          message:
+              'Book "${b.title}" has no reward: finishing it unlocks no '
+              'badge',
+        ),
+      );
     }
   }
 }

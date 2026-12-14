@@ -10,12 +10,21 @@ import '../../data/services/content_validator.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
 import 'content_providers.dart';
+import 'game_config_providers.dart';
 
 /// Derived provider that runs all validation checks on the current content state.
 /// Returns the full list of issues (both errors and warnings).
+///
+/// Also watches `quiz.lives` from [gameConfigProvider] — and only that field,
+/// so unrelated game config edits do not re-run the validator — for the
+/// rule that compares levels with lives (11.7). It only produces warnings,
+/// so a game config edit never changes which content files may be saved;
+/// game_config.json itself is gated by `validateGameConfigData`, not by
+/// this list.
 final validationResultsProvider = Provider<List<ValidationIssue>>((ref) {
   final state = ref.watch(contentStateProvider);
-  return ContentValidator().validateAll(state);
+  final lives = ref.watch(gameConfigProvider.select((c) => c.quiz.lives));
+  return ContentValidator().validateAll(state, lives: lives);
 });
 
 /// Async provider that checks asset_image paths against the server's file system.
