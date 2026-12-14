@@ -171,7 +171,7 @@ cd server && dart run bin/server.dart --assets-root ../assets
 |--------|------|----------|
 | GET | `/api/health` | Server durumu |
 | GET | `/api/files/{path}` | Dosya oku |
-| PUT | `/api/files/{path}` | Dosya üzerine yaz |
+| PUT | `/api/files/{path}` | Dosya üzerine yaz — atomik: önce aynı dizinde geçici dosyaya yazılır, sonra hedefin üzerine `rename` edilir; yarıda kesilen yazma kesik JSON bırakmaz (POST ve `/api/sync-pubspec` de aynı yolu kullanır) |
 | POST | `/api/files/{path}` | Yeni dosya oluştur |
 | DELETE | `/api/files/{path}` | Dosya sil |
 | GET | `/api/list/{path}` | Dizin listele |
