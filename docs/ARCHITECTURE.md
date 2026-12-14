@@ -29,6 +29,7 @@ Uygulamanın temel altyapısını sağlar. Hiçbir katmana bağımlı değildir.
 |-------|--------|
 | `constants/` | Validasyon sabitleri (`ValidationRules`) ve asset server adresi (`AssetServerConfig` — `--dart-define=ASSET_SERVER_URL` ile değiştirilebilir, varsayılan `http://localhost:8080`) |
 | `theme/` | Material 3 tema tanımı (light + dark) |
+| `utils/` | Saf yardımcılar — `text_comparison.dart` (`TextMatch`, Türkçe harf katlaması, tekrar bulma; validator ve formlar paylaşır) |
 
 ### 2. Data Katmanı (`lib/data/`)
 

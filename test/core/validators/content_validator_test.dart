@@ -627,4 +627,112 @@ void main() {
       );
     });
   });
+
+  // ── A blank required field is reported once ────────────────────
+  // Every error costs 10 health points and is one more line for the editor
+  // to read, so a blank option_a/option_b/correct_option must be reported
+  // by the 10.17 required-field check alone, not again by a type rule that
+  // would only restate "it is empty".
+
+  group('a blank required question field produces exactly one issue', () {
+    const qPrefix = r'$.levels[0].questions[0].';
+
+    List<String> questionIssues(QuestionModel q) => [
+          for (final i in _errors(_validState().copyWith(contentFiles: {
+            'book_1.json': [
+              _level(questions: [q]),
+            ],
+          })))
+            if (i.jsonPath.startsWith(qPrefix))
+              '${i.jsonPath.substring(qPrefix.length)}: ${i.message}',
+        ];
+
+    QuestionModel trueFalse(
+            {String a = 'Doğru', String b = 'Yanlış', String correct = 'A'}) =>
+        _question(
+          type: 'true_false',
+          optionA: a,
+          optionB: b,
+          optionC: '',
+          optionD: '',
+          correctOption: correct,
+        );
+
+    const requiredA =
+        'option_a: Question option_a is required and must not be empty';
+    const requiredB =
+        'option_b: Question option_b is required and must not be empty';
+    const requiredCorrect = 'correct_option: '
+        'Question correct_option is required and must not be empty';
+
+    for (final blank in ['', '  ']) {
+      final shown = blank.isEmpty ? 'empty' : 'whitespace-only';
+
+      test('true_false $shown option_a (answer B): only 10.17', () {
+        expect(questionIssues(trueFalse(a: blank, correct: 'B')), [requiredA]);
+      });
+
+      test('true_false $shown option_a that is the answer: only 10.17', () {
+        // Not 10.25 (wrong text) nor 10.18 (answer points at a blank).
+        expect(questionIssues(trueFalse(a: blank)), [requiredA]);
+      });
+
+      test('true_false $shown option_b that is the answer: only 10.17', () {
+        expect(questionIssues(trueFalse(b: blank, correct: 'B')), [requiredB]);
+      });
+
+      test('multiple_choice $shown option_a that is the answer: only 10.17',
+          () {
+        expect(questionIssues(_question(optionA: blank)), [requiredA]);
+      });
+
+      test('matching $shown option_b: only 10.17', () {
+        // Not 10.11 (no "|" separator) as well.
+        expect(
+          questionIssues(_question(
+            type: 'matching',
+            optionA: 'X | 1',
+            optionB: blank,
+            optionC: 'Z | 3',
+            optionD: 'W | 4',
+          )),
+          [requiredB],
+        );
+      });
+
+      for (final type in ['multiple_choice', 'true_false', 'sorting']) {
+        test('$type $shown correct_option: only 10.17', () {
+          final q = type == 'true_false'
+              ? trueFalse(correct: blank)
+              : _question(type: type, correctOption: blank);
+          // Not 10.9 (not A–D) nor, for sorting, 10.12 (not "A").
+          expect(questionIssues(q), [requiredCorrect]);
+        });
+      }
+    }
+
+    test('a non-blank wrong true_false text is still 10.25', () {
+      expect(questionIssues(trueFalse(a: ' Doğru')), [
+        'option_a: true_false question must have option_a exactly "Doğru" '
+            '— got " Doğru"',
+      ]);
+    });
+
+    test('a non-blank invalid correct_option is still 10.9', () {
+      expect(questionIssues(_question(correctOption: 'E')), [
+        'correct_option: correct_option must be one of A, B, C, D — got "E"',
+      ]);
+    });
+
+    test('an answer pointing at a blank option_c is still 10.18', () {
+      // option_c/option_d are not required fields, so 10.18 is the only
+      // rule that ties the blank to the answer (10.21 reports option_c).
+      expect(
+        questionIssues(_question(optionC: ' ', correctOption: 'C')),
+        containsAll([
+          'correct_option: correct_option "C" points at an empty option_c',
+        ]),
+      );
+    });
+  });
 }

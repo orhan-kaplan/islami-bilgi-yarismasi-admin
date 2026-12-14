@@ -25,19 +25,24 @@ Warning-level kurallar ikisini de bloklamaz.
 | 8 | Series sort_order sequential | `sort_order` değerleri 1'den başlayarak ardışık olmalı | `series.json` | `$[2].sort_order` |
 | 9 | Book order sequential | Her seri içinde `book_order` değerleri 1'den başlayarak ardışık olmalı | `books.json` | `$[1].book_order` |
 | 10 | Level order sequential | Her content file içinde `level_order` değerleri 1'den başlayarak ardışık olmalı | `content/book_1.json` | `$.levels` |
-| 11 | correct_option valid | `correct_option` sadece "A", "B", "C", "D" değerlerinden biri olabilir | `content/book_1.json` | `$.levels[0].questions[2].correct_option` |
+| 11 | correct_option valid (10.9) | `correct_option` sadece "A", "B", "C", "D" değerlerinden biri olabilir; boş/yalnızca boşluk olan değeri yalnızca kural 17 raporlar | `content/book_1.json` | `$.levels[0].questions[2].correct_option` |
 | 12 | true_false: option_c/d empty | `true_false` tipindeki sorularda `option_c` ve `option_d` boş string olmalı | `content/book_1.json` | `$.levels[0].questions[0].option_c` |
 | 13 | matching: pipe separator | `matching` tipindeki sorularda her option **tam olarak bir** `\|` karakteri içermeli (uygulama option'ı sol/sağ olarak ikiye böler; başka her durumda "Hata" render eder) | `content/book_2.json` | `$.levels[1].questions[3].option_a` |
-| 14 | sorting: correct_option = "A" | `sorting` tipindeki sorularda `correct_option` her zaman "A" olmalı | `content/book_1.json` | `$.levels[2].questions[0].correct_option` |
+| 14 | sorting: correct_option = "A" (10.12) | `sorting` tipindeki sorularda `correct_option` her zaman "A" olmalı; boş değeri yalnızca kural 17 raporlar | `content/book_1.json` | `$.levels[2].questions[0].correct_option` |
 | 15 | content_file existence | Kitabın `content_file` alanı sadece dosya adı olmalı (path prefix yok) ve contentFiles map'inde bulunmalı | `books.json` | `$[0].content_file` |
 | 16 | asset_image prefix | `asset_image` yolları "assets/" ile başlamalı (books, levels, rewards) | `books.json` | `$[0].asset_image` |
-| 17 | Required fields non-empty | Zorunlu alanlar boş string olmamalı (series.name, book.title/description/content_file, level.title/category_name, question.question_text/option_a/option_b/correct_option, reward.title/description/asset_image, hadith.text/source) | çeşitli | `$[0].title` |
+| 17 | Required fields non-empty | Zorunlu alanlar boş string olmamalı; yalnızca boşluktan oluşan metin de boş sayılır. Boş `option_a`/`option_b`/`correct_option` yalnızca bu kuralla raporlanır — 10.9, 10.11, 10.12, 10.18 ve 10.25 boş alanı atlar, aynı hata ikinci kez yazılmaz (series.name, book.title/description/content_file, level.title/category_name, question.question_text/option_a/option_b/correct_option, reward.title/description/asset_image, hadith.text/source) | çeşitli | `$[0].title` |
 | 18 | sorting: 4 dolu item | `sorting` tipindeki sorularda `option_c` ve `option_d` boş olamaz; yalnızca boşluktan oluşan metin de boş sayılır (uygulama dört option'ı karıştırıp tüm listeyi karşılaştırır) | `content/book_1.json` | `$.levels[2].questions[0].option_c` |
 | 19 | type whitelist | `type` yalnızca `multiple_choice`, `true_false`, `matching`, `sorting` olabilir (uygulama tanımadığı tipi sessizce çoktan seçmeliye düşürür) | `content/book_1.json` | `$.levels[0].questions[1].type` |
-| 20 | correct_option dolu şıkka işaret etmeli | `correct_option`'ın gösterdiği `option_x` boş string olamaz (yalnızca boşluktan oluşan metin de boş sayılır) — uygulama harfi index'e çevirip o option'ı doğru cevap diye render eder, boş string seçilemeyen bir cevaptır. `true_false` sorularda `option_c`/`option_d` boş olduğu için en sık buradan kaçar (C/D gösteren doğru-yanlış sorusu) | `content/book_1.json` | `$.levels[0].questions[2].correct_option` |
+| 20 | correct_option dolu şıkka işaret etmeli (10.18) | `correct_option`'ın gösterdiği `option_x` boş string olamaz (yalnızca C/D kontrol edilir; boş `option_a`/`option_b` kural 17'ye aittir) (yalnızca boşluktan oluşan metin de boş sayılır) — uygulama harfi index'e çevirip o option'ı doğru cevap diye render eder, boş string seçilemeyen bir cevaptır. `true_false` sorularda `option_c`/`option_d` boş olduğu için en sık buradan kaçar (C/D gösteren doğru-yanlış sorusu) | `content/book_1.json` | `$.levels[0].questions[2].correct_option` |
 | 21 | Question ID unique (global) | Her sorunun pozitif tamsayı bir `id`'si olmalı ve ID'ler tüm kitaplar genelinde benzersiz olmalı. Eksik ID de hatadır. Çakışma, level ID'deki gibi ID'yi taşıyan **her** content dosyasına raporlanır | `content/book_1.json` | `$.levels[0].questions[2].id` |
 | 22 | One reward per book | Aynı `unlock_book_id`'ye birden fazla ödül bağlanamaz; çakışan **her** ödüle raporlanır. Mobil uygulama kitabın ödülünü tek satır bekleyerek okur — ikinci ödül kitap bitişinde sonuç ekranını kilitliyordu. Ödül formları zaten ödülü olan kitapları listelemez (`booksAvailableForReward`) | `rewards.json` | `$[2].unlock_book_id` |
 | 23 | multiple_choice: 4 dolu şık | `multiple_choice` tipindeki sorularda (`type` hiç yazılmamışsa varsayılan da `multiple_choice`'tır) `option_c` ve `option_d` boş olamaz; yalnızca boşluktan oluşan metin de boş sayılır — uygulama her zaman dört şık kartı çizer, boş şık oyuncunun dokunup can kaybedebileceği boş bir karttır. `BulkImporter` aynı kuralı paylaşır | `content/book_1.json` | `$.levels[0].questions[0].option_c` |
+| 24 | sorting: öğeler benzersiz (10.22) | `sorting` sorularında dört öğe birbirinden farklı olmalı. Karşılaştırma trim sonrası **birebir** (büyük/küçük harf duyarlı): oyuncuya aynı görünen öğelerde uygulama sırayı tam string eşitliğiyle kontrol ettiği için hangisinin nereye gideceği anlaşılamaz; yalnızca harf farkı olan öğeler görünür biçimde farklıdır, izinlidir. Her fazladan kopya için ayrı issue üretilir; boş öğeler tekrar sayılmaz. `BulkImporter` paylaşır | `content/book_1.json` | `$.levels[2].questions[0].option_b` |
+| 25 | multiple_choice: şıklar farklı (10.23) | `multiple_choice` sorularında dört şık trim + Türkçe büyük/küçük harf katlamasıyla (`İ`→`i`, `I`→`ı`) birbirinden farklı olmalı; oyuncu doğru kartı ikizinden ayıramaz. Her fazladan kopya için ayrı issue; boş şıklar tekrar sayılmaz. `BulkImporter` paylaşır | `content/book_1.json` | `$.levels[0].questions[0].option_b` |
+| 26 | matching: sol/sağ yarılar farklı (10.24) | `matching` sorularında sol yarılar kendi aralarında, sağ yarılar kendi aralarında farklı olmalı (büyük/küçük harf duyarsız, Türkçe katlama). Bir çiftin solu başka çiftin sağıyla aynı olabilir (farklı sütun). Eşleşme konuma göre yapıldığı için aynı sütunda iki aynı kart cevabı yazı-tura yapar. Her fazladan kopya için ayrı issue; `BulkImporter` paylaşır | `content/book_2.json` | `$.levels[1].questions[3].option_b` |
+| 27 | true_false: sabit şık metinleri (10.25) | `true_false` sorularında `option_a` tam olarak `Doğru`, `option_b` tam olarak `Yanlış` olmalı (büyük/küçük harf dahil). Mobil uygulama A = doğru, B = yanlış'ı koda gömer; başka metin oyuncuya cevabın anlamadığı bir şey gösterir. Boş değerler kural 17'ye aittir. `BulkImporter` normalizasyonu bu metinleri zaten yazar | `content/book_1.json` | `$.levels[0].questions[0].option_a` |
+| 28 | matching: çiftin iki yanı dolu (10.26) | `matching` çiftinde `\|` işaretinin her iki tarafında da metin olmalı (yalnızca boşluk da boş sayılır); uygulama aksi halde oyuncunun eşleştirmesi gereken boş bir kart çizer. `BulkImporter` paylaşır | `content/book_2.json` | `$.levels[1].questions[3].option_c` |
 
 ## Warning-Level Kurallar
 
@@ -109,6 +114,10 @@ tamamının kaydını bloklayan içeriğin en baştan üretilmemesi için:
 |-------|-------------------|
 | 20 — correct_option dolu şıkka işaret etmeli | `MultipleChoiceForm` dropdown validator'ı boş `option_x` seçimini reddeder; dropdown boş C/D öğesini devre dışı bırakır |
 | 23 — multiple_choice: 4 dolu şık | `MultipleChoiceForm` Option C/D alanları zorunludur (etiket `Option C *`/`Option D *`); boş veya boşluktan oluşan değer `Option X must not be empty` ile reddedilir |
+| 24 — sorting: öğeler benzersiz (10.22) | `SortingForm` her öğe alanında trim sonrası birebir eşleşmeyi `Same item as Option X — every item must be unique` ile reddeder |
+| 25 — multiple_choice: şıklar farklı (10.23) | `MultipleChoiceForm` Türkçe-duyarsız-harf eşleşmesini `Same as Option X (ignoring case) — options must differ` ile reddeder |
+| 26 — matching: sol/sağ yarılar farklı (10.24) | `MatchingForm` her sütunu ayrı karşılaştırır; çakışan alana `Same as Pair X` hatası verir |
+| 27 — true_false: sabit şık metinleri (10.25) | `TrueFalseForm` kullanıcıdan metin almaz, `ValidationRules.trueFalseOptionA/B` yazar |
 | 17 — zorunlu alanlar boş olamaz (level/kitap) | `LevelForm`/`BookForm` hem Save'de hem görsel seçici commit'inde `validate()` çalıştırır |
 
 Bu kapılar validator'ın yerini almaz; import ve elle düzenlenmiş JSON hâlâ
@@ -125,6 +134,13 @@ class ValidationRules {
   static const validQuestionTypes = {'multiple_choice', 'true_false', 'matching', 'sorting'};
   static const matchingSeparator = '|';
   static const sortingCorrectOption = 'A';
+  static const trueFalseOptionA = 'Doğru';
+  static const trueFalseOptionB = 'Yanlış';
+  static const sortingItemMatch = TextMatch.exact;
+  static const multipleChoiceOptionMatch = TextMatch.turkishCaseInsensitive;
+  static const matchingHalfMatch = TextMatch.turkishCaseInsensitive;
   static const assetImagePrefix = 'assets/';
 }
 ```
+
+`TextMatch` (`exact` / `turkishCaseInsensitive`) ve tekrar bulan yardımcılar (`duplicateGroups`, `duplicatesOf`, `turkishCaseFold`) `lib/core/utils/text_comparison.dart` içindedir; validator ve formlar aynı fonksiyonları kullanır, böylece form validator'ın reddedeceği soruyu kabul etmez.

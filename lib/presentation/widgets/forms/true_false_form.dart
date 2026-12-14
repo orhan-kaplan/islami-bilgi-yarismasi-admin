@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/validation_rules.dart';
 import '../../../data/models/question_model.dart';
 
 /// Form for creating/editing a true/false question.
@@ -63,8 +64,8 @@ class _TrueFalseFormState extends State<TrueFalseForm> {
 
     final question = QuestionModel(
       questionText: _questionTextController.text.trim(),
-      optionA: 'Doğru',
-      optionB: 'Yanlış',
+      optionA: ValidationRules.trueFalseOptionA,
+      optionB: ValidationRules.trueFalseOptionB,
       optionC: '',
       optionD: '',
       correctOption: _correctOption,

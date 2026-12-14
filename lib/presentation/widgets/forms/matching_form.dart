@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/constants/validation_rules.dart';
+import '../../../core/utils/text_comparison.dart';
 import '../../../data/models/question_model.dart';
 
 /// Form for creating/editing a matching question.
 ///
-/// Provides four pair inputs (left | right for each option).
+/// Provides four pair inputs (left | right for each option). Both halves are
+/// required (validator rule 10.26); left halves must differ from each other
+/// and right halves from each other, ignoring case (rule 10.24).
 /// Auto-inserts the `|` separator when building the option values.
 /// correct_option is always "A".
 class MatchingForm extends StatefulWidget {
@@ -153,13 +157,13 @@ class _MatchingFormState extends State<MatchingForm> {
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 8),
-          _buildPairRow('Pair A', _leftAController, _rightAController, required: true),
+          _buildPairRow(0),
           const SizedBox(height: 8),
-          _buildPairRow('Pair B', _leftBController, _rightBController, required: true),
+          _buildPairRow(1),
           const SizedBox(height: 8),
-          _buildPairRow('Pair C', _leftCController, _rightCController, required: true),
+          _buildPairRow(2),
           const SizedBox(height: 8),
-          _buildPairRow('Pair D', _leftDController, _rightDController, required: true),
+          _buildPairRow(3),
           const SizedBox(height: 16),
           Card(
             child: Padding(
@@ -189,30 +193,57 @@ class _MatchingFormState extends State<MatchingForm> {
     );
   }
 
-  Widget _buildPairRow(
-    String label,
-    TextEditingController leftController,
-    TextEditingController rightController, {
-    bool required = false,
-  }) {
+  List<TextEditingController> get _leftControllers => [
+        _leftAController,
+        _leftBController,
+        _leftCController,
+        _leftDController,
+      ];
+
+  List<TextEditingController> get _rightControllers => [
+        _rightAController,
+        _rightBController,
+        _rightCController,
+        _rightDController,
+      ];
+
+  /// Required, and distinct from the same side of the other pairs under the
+  /// comparison ContentValidator uses (rule 10.24), naming the colliding
+  /// pairs. A left half may equal another pair's right half.
+  String? _halfValidator(
+    List<TextEditingController> column,
+    int index,
+    String? value,
+  ) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Required';
+    }
+    final others = duplicatesOf(
+      [for (final c in column) c.text],
+      index,
+      ValidationRules.matchingHalfMatch,
+    );
+    if (others.isNotEmpty) {
+      final names = others.map((i) => 'Pair ${'ABCD'[i]}').join(', ');
+      return 'Same as $names';
+    }
+    return null;
+  }
+
+  Widget _buildPairRow(int index) {
+    final label = 'Pair ${'ABCD'[index]}';
     return Row(
       children: [
         Expanded(
           child: TextFormField(
-            controller: leftController,
+            controller: _leftControllers[index],
             inputFormatters: _pairFormatters,
             decoration: InputDecoration(
               labelText: '$label - Left',
               isDense: true,
             ),
-            validator: required
-                ? (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Required';
-                    }
-                    return null;
-                  }
-                : null,
+            validator: (value) =>
+                _halfValidator(_leftControllers, index, value),
           ),
         ),
         const Padding(
@@ -221,20 +252,14 @@ class _MatchingFormState extends State<MatchingForm> {
         ),
         Expanded(
           child: TextFormField(
-            controller: rightController,
+            controller: _rightControllers[index],
             inputFormatters: _pairFormatters,
             decoration: InputDecoration(
               labelText: '$label - Right',
               isDense: true,
             ),
-            validator: required
-                ? (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Required';
-                    }
-                    return null;
-                  }
-                : null,
+            validator: (value) =>
+                _halfValidator(_rightControllers, index, value),
           ),
         ),
       ],

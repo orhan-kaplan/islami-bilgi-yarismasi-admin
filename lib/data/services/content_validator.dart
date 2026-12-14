@@ -1,4 +1,5 @@
 import '../../core/constants/validation_rules.dart';
+import '../../core/utils/text_comparison.dart';
 import '../models/content_state.dart';
 import '../models/question_model.dart';
 
@@ -455,7 +456,7 @@ class ContentValidator {
   }
 
   // ──────────────────────────────────────────────────────────────────
-  // 10.9–10.12, 10.18–10.21  Question-level checks
+  // 10.9–10.12, 10.18–10.26  Question-level checks
   // ──────────────────────────────────────────────────────────────────
   void _validateQuestions(ContentState state, List<ValidationIssue> issues) {
     for (final entry in state.contentFiles.entries) {
@@ -479,10 +480,20 @@ class ContentValidator {
   }
 
   /// The type-specific rules for a single question (10.9, 10.10, 10.11,
-  /// 10.12, 10.18, 10.19, 10.20, 10.21), independent of where it sits.
+  /// 10.12, 10.18, 10.19, 10.20, 10.21, 10.22, 10.23, 10.24, 10.25, 10.26),
+  /// independent of where it sits.
   ///
-  /// "Empty" in 10.18, 10.20 and 10.21 includes whitespace-only text: the
-  /// app renders it as a blank option just the same.
+  /// "Empty" in 10.18, 10.20, 10.21 and 10.26 includes whitespace-only text:
+  /// the app renders it as a blank option just the same. Empty options are
+  /// never reported as duplicates of each other (10.22–10.24); the
+  /// empty-option rules cover them.
+  ///
+  /// A blank (empty or whitespace-only) option_a, option_b or
+  /// correct_option is a missing required field, reported once by
+  /// [questionRequiredFieldViolations] (10.17). The rules here skip such a
+  /// field instead of restating "it is empty" as a second error (10.9,
+  /// 10.11, 10.12, 10.18 and 10.25 would otherwise all fire on it), so every
+  /// caller must run both checks — [validateAll] and [BulkImporter] do.
   ///
   /// Shared with [BulkImporter] so bulk add cannot accept a question this
   /// validator rejects — such a question blocks auto-save of its whole file.
@@ -490,6 +501,7 @@ class ContentValidator {
     final violations = <QuestionRuleViolation>[];
     void add(String field, String message) =>
         violations.add(QuestionRuleViolation(field, message));
+    final correctBlank = q.correctOption.trim().isEmpty;
 
     // 10.19 — type must be one of the four the app can render. Anything
     // else falls back to multiple choice there and skips every
@@ -502,8 +514,10 @@ class ContentValidator {
       );
     }
 
-    // 10.9 — correct_option must be A, B, C, or D
-    if (!ValidationRules.validCorrectOptions.contains(q.correctOption)) {
+    // 10.9 — correct_option must be A, B, C, or D. A blank one is 10.17's
+    // "required" error: it is missing rather than wrong.
+    if (!correctBlank &&
+        !ValidationRules.validCorrectOptions.contains(q.correctOption)) {
       add(
         'correct_option',
         'correct_option must be one of A, B, C, D — got '
@@ -514,10 +528,9 @@ class ContentValidator {
     // 10.18 — correct_option must point at an option that has text.
     // The app maps the letter to an index and renders that option as the
     // right answer; an empty (or whitespace-only) string there is an
-    // unpickable answer.
+    // unpickable answer. Only C and D are checked: a blank option_a or
+    // option_b is already a 10.17 required-field error.
     final options = {
-      'A': q.optionA,
-      'B': q.optionB,
       'C': q.optionC,
       'D': q.optionD,
     };
@@ -529,6 +542,9 @@ class ContentValidator {
             'option_${q.correctOption.toLowerCase()}',
       );
     }
+
+    const optionFields = ['option_a', 'option_b', 'option_c', 'option_d'];
+    final optionValues = [q.optionA, q.optionB, q.optionC, q.optionD];
 
     // 10.10 — true_false: option_c and option_d must be empty strings
     if (q.type == 'true_false') {
@@ -542,29 +558,94 @@ class ContentValidator {
       }
     }
 
+    // 10.25 — true_false: the app ignores the option text and hard-codes
+    // A = true, B = false, so any other text (another language, swapped
+    // order, different casing) shows the player something the answer does
+    // not mean. A blank option_a/option_b is left to 10.17.
+    if (q.type == 'true_false') {
+      if (q.optionA.trim().isNotEmpty &&
+          q.optionA != ValidationRules.trueFalseOptionA) {
+        add(
+          'option_a',
+          'true_false question must have option_a exactly '
+              '"${ValidationRules.trueFalseOptionA}" — got "${q.optionA}"',
+        );
+      }
+      if (q.optionB.trim().isNotEmpty &&
+          q.optionB != ValidationRules.trueFalseOptionB) {
+        add(
+          'option_b',
+          'true_false question must have option_b exactly '
+              '"${ValidationRules.trueFalseOptionB}" — got "${q.optionB}"',
+        );
+      }
+    }
+
     // 10.11 — matching: each option must split into exactly one
     // left/right pair. The app renders anything else as "Hata", so a
     // second separator is just as broken as a missing one.
+    // 10.26 — matching: both halves of a pair must have text; the app
+    // would render a blank card the player has to match.
+    // 10.24 — matching: left halves must be distinct, and right halves
+    // must be distinct; the app matches pairs by position, so two cards
+    // with the same text in one column make the answer a coin flip. A left
+    // half may equal another pair's right half (different columns).
     if (q.type == 'matching') {
-      for (final optEntry in {
-        'option_a': q.optionA,
-        'option_b': q.optionB,
-        'option_c': q.optionC,
-        'option_d': q.optionD,
-      }.entries) {
-        final parts = optEntry.value.split(ValidationRules.matchingSeparator);
+      // Halves of the well-formed, complete pairs, by option index.
+      final lefts = List.filled(optionValues.length, '');
+      final rights = List.filled(optionValues.length, '');
+      for (var i = 0; i < optionValues.length; i++) {
+        final field = optionFields[i];
+        final value = optionValues[i];
+        // A blank option_a/option_b is a 10.17 required-field error.
+        if (i < 2 && value.trim().isEmpty) continue;
+        final parts = value.split(ValidationRules.matchingSeparator);
         if (parts.length != 2) {
           add(
-            optEntry.key,
+            field,
             'matching question option must contain exactly one "|" '
-                'separator — got "${optEntry.value}"',
+                'separator — got "$value"',
           );
+          continue;
+        }
+        final leftBlank = parts[0].trim().isEmpty;
+        final rightBlank = parts[1].trim().isEmpty;
+        if (leftBlank || rightBlank) {
+          final side = leftBlank && rightBlank
+              ? 'both sides are'
+              : leftBlank
+                  ? 'the left side is'
+                  : 'the right side is';
+          add(
+            field,
+            'matching pair $field needs text on both sides of "|" — '
+                '$side empty in "$value"',
+          );
+          continue;
+        }
+        lefts[i] = parts[0];
+        rights[i] = parts[1];
+      }
+      for (final (column, halves) in [('left', lefts), ('right', rights)]) {
+        for (final group
+            in duplicateGroups(halves, ValidationRules.matchingHalfMatch)) {
+          final first = group.first;
+          for (final i in group.skip(1)) {
+            add(
+              optionFields[i],
+              'matching question has a duplicate $column side — '
+                  '${optionFields[i]} repeats ${optionFields[first]} '
+                  '("${halves[first].trim()}"); $column sides must differ '
+                  'even ignoring case',
+            );
+          }
         }
       }
     }
 
     // 10.12 — sorting: correct_option must be "A"
     if (q.type == 'sorting' &&
+        !correctBlank &&
         q.correctOption != ValidationRules.sortingCorrectOption) {
       add(
         'correct_option',
@@ -608,24 +689,66 @@ class ContentValidator {
         }
       }
     }
+
+    // 10.22 — sorting: items must be unique. Items that are equal after
+    // trimming look identical to the player, yet the app checks the order
+    // by exact string comparison, so the player cannot know which of the
+    // twins belongs where. (Exactly equal items would also give the app's
+    // reorderable list two equal `ValueKey(item)`s.) Items differing only
+    // in case are visibly different, so they are allowed.
+    if (q.type == 'sorting') {
+      for (final group
+          in duplicateGroups(optionValues, ValidationRules.sortingItemMatch)) {
+        final first = group.first;
+        for (final i in group.skip(1)) {
+          add(
+            optionFields[i],
+            'sorting question has a duplicate item — ${optionFields[i]} '
+                'repeats ${optionFields[first]} '
+                '("${optionValues[first].trim()}"); every item must be unique',
+          );
+        }
+      }
+    }
+
+    // 10.23 — multiple_choice: two options with the same text (ignoring
+    // surrounding spaces and Turkish-aware case) make the question
+    // ambiguous: the player cannot tell the right card from its twin.
+    if (q.type == 'multiple_choice') {
+      for (final group in duplicateGroups(
+          optionValues, ValidationRules.multipleChoiceOptionMatch)) {
+        final first = group.first;
+        for (final i in group.skip(1)) {
+          add(
+            optionFields[i],
+            'multiple_choice question has a duplicate option — '
+                '${optionFields[i]} repeats ${optionFields[first]} '
+                '("${optionValues[first].trim()}"); options must differ '
+                'even ignoring case',
+          );
+        }
+      }
+    }
     return violations;
   }
 
   /// Required question fields (part of 10.17): question_text, option_a,
-  /// option_b, correct_option. Shared with [BulkImporter].
+  /// option_b, correct_option. Whitespace-only text counts as empty — the
+  /// app renders it as a blank question or option. Shared with
+  /// [BulkImporter].
   static List<QuestionRuleViolation> questionRequiredFieldViolations(
       QuestionModel q) {
     return [
-      if (q.questionText.isEmpty)
+      if (q.questionText.trim().isEmpty)
         const QuestionRuleViolation('question_text',
             'Question question_text is required and must not be empty'),
-      if (q.optionA.isEmpty)
+      if (q.optionA.trim().isEmpty)
         const QuestionRuleViolation(
             'option_a', 'Question option_a is required and must not be empty'),
-      if (q.optionB.isEmpty)
+      if (q.optionB.trim().isEmpty)
         const QuestionRuleViolation(
             'option_b', 'Question option_b is required and must not be empty'),
-      if (q.correctOption.isEmpty)
+      if (q.correctOption.trim().isEmpty)
         const QuestionRuleViolation('correct_option',
             'Question correct_option is required and must not be empty'),
     ];

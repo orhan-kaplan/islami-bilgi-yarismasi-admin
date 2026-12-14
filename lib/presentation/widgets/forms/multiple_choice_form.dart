@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/validation_rules.dart';
+import '../../../core/utils/text_comparison.dart';
 import '../../../data/models/question_model.dart';
 
 /// Form for creating/editing a multiple choice question.
 ///
 /// Fields: question_text, option_a, option_b, option_c, option_d (all four
-/// options required — validator rule 10.21), correct_option (A/B/C/D),
-/// explanation (optional).
+/// options required — validator rule 10.21 — and distinct ignoring case and
+/// surrounding spaces — rule 10.23), correct_option (A/B/C/D), explanation
+/// (optional).
 class MultipleChoiceForm extends StatefulWidget {
   const MultipleChoiceForm({
     super.key,
@@ -99,6 +102,31 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
     widget.onSave(question);
   }
 
+  /// Required, and distinct from the other options under the same
+  /// comparison ContentValidator uses (rule 10.23), naming the colliding
+  /// options.
+  String? _optionValidator(int index, String? value) {
+    final letter = 'ABCD'[index];
+    if (value == null || value.trim().isEmpty) {
+      return 'Option $letter must not be empty';
+    }
+    final others = duplicatesOf(
+      [
+        _optionAController.text,
+        _optionBController.text,
+        _optionCController.text,
+        _optionDController.text,
+      ],
+      index,
+      ValidationRules.multipleChoiceOptionMatch,
+    );
+    if (others.isNotEmpty) {
+      final names = others.map((i) => 'Option ${'ABCD'[i]}').join(', ');
+      return 'Same as $names (ignoring case) — options must differ';
+    }
+    return null;
+  }
+
   /// An empty option cannot be the correct answer (ContentValidator 10.18
   /// errors and blocks the content file's save), so the menu greys it out.
   ///
@@ -150,12 +178,7 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
             decoration: const InputDecoration(
               labelText: 'Option A *',
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Option A must not be empty';
-              }
-              return null;
-            },
+            validator: (value) => _optionValidator(0, value),
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -163,12 +186,7 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
             decoration: const InputDecoration(
               labelText: 'Option B *',
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Option B must not be empty';
-              }
-              return null;
-            },
+            validator: (value) => _optionValidator(1, value),
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -176,12 +194,7 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
             decoration: const InputDecoration(
               labelText: 'Option C *',
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Option C must not be empty';
-              }
-              return null;
-            },
+            validator: (value) => _optionValidator(2, value),
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -189,12 +202,7 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
             decoration: const InputDecoration(
               labelText: 'Option D *',
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Option D must not be empty';
-              }
-              return null;
-            },
+            validator: (value) => _optionValidator(3, value),
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(

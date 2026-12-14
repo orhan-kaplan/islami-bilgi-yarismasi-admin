@@ -31,7 +31,10 @@ void main() {
   });
 
   test('the multiple_choice four-options rule does not fire for true_false', () {
-    final tf = _mc(c: '', d: '').copyWith(type: 'true_false');
+    // A valid true_false question: the app's fixed texts (rule 10.25) and
+    // empty option_c/option_d (rule 10.10).
+    final tf = _mc(c: '', d: '').copyWith(
+        type: 'true_false', optionA: 'Doğru', optionB: 'Yanlış');
     expect(_fields(tf), isEmpty);
   });
 }

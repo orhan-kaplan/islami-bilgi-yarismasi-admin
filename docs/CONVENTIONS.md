@@ -18,7 +18,8 @@
 lib/
 ├── core/
 │   ├── constants/          ← Sabitler
-│   └── theme/              ← Tema tanımları
+│   ├── theme/              ← Tema tanımları
+│   └── utils/              ← Saf yardımcılar (text_comparison)
 ├── data/
 │   ├── models/             ← İmmutable veri modelleri
 │   └── services/           ← Stateless iş mantığı servisleri

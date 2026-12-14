@@ -205,10 +205,13 @@ ContentState _stateWithQuestions(List<QuestionModel> questions) => ContentState(
       hadiths: [],
     );
 
-/// Checks if any error relates to correct_option constraint.
+/// Checks if any error relates to correct_option constraint: 10.9 for a
+/// value outside A–D, or the 10.17 required-field error that alone reports
+/// an empty correct_option (10.9 skips it so it is not counted twice).
 bool _hasCorrectOptionError(List<ValidationIssue> issues) => issues.any((i) =>
-    i.jsonPath.contains('correct_option') &&
-    i.message.contains('A, B, C, D'));
+    i.jsonPath.endsWith('.correct_option') &&
+    (i.message.contains('A, B, C, D') ||
+        i.message.contains('correct_option is required')));
 
 /// Checks if any error relates to true_false option_c/option_d constraint.
 bool _hasTrueFalseOptionError(List<ValidationIssue> issues) => issues.any(

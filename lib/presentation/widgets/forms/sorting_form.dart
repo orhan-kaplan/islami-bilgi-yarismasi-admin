@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/validation_rules.dart';
+import '../../../core/utils/text_comparison.dart';
 import '../../../data/models/question_model.dart';
 
 /// Form for creating/editing a sorting question.
 ///
-/// Provides four ordered items (option_a through option_d).
+/// Provides four ordered items (option_a through option_d), all required and
+/// unique (validator rule 10.22 — two items equal after trimming look
+/// identical to the player, who then cannot know which one goes where).
 /// Auto-sets correct_option to "A".
 class SortingForm extends StatefulWidget {
   const SortingForm({
@@ -67,6 +71,31 @@ class _SortingFormState extends State<SortingForm> {
     super.dispose();
   }
 
+  List<TextEditingController> get _itemControllers => [
+        _optionAController,
+        _optionBController,
+        _optionCController,
+        _optionDController,
+      ];
+
+  /// Required, and unique among the four items under the same comparison
+  /// ContentValidator uses (rule 10.22), naming the colliding items.
+  String? _itemValidator(int index, String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Item must not be empty';
+    }
+    final others = duplicatesOf(
+      [for (final c in _itemControllers) c.text],
+      index,
+      ValidationRules.sortingItemMatch,
+    );
+    if (others.isNotEmpty) {
+      final names = others.map((i) => 'Option ${'ABCD'[i]}').join(', ');
+      return 'Same item as $names — every item must be unique';
+    }
+    return null;
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) return;
 
@@ -118,12 +147,7 @@ class _SortingFormState extends State<SortingForm> {
               labelText: '1st Item (Option A) *',
               isDense: true,
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Item must not be empty';
-              }
-              return null;
-            },
+            validator: (value) => _itemValidator(0, value),
           ),
           const SizedBox(height: 8),
           TextFormField(
@@ -132,12 +156,7 @@ class _SortingFormState extends State<SortingForm> {
               labelText: '2nd Item (Option B) *',
               isDense: true,
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Item must not be empty';
-              }
-              return null;
-            },
+            validator: (value) => _itemValidator(1, value),
           ),
           const SizedBox(height: 8),
           TextFormField(
@@ -146,12 +165,7 @@ class _SortingFormState extends State<SortingForm> {
               labelText: '3rd Item (Option C) *',
               isDense: true,
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Item must not be empty';
-              }
-              return null;
-            },
+            validator: (value) => _itemValidator(2, value),
           ),
           const SizedBox(height: 8),
           TextFormField(
@@ -160,12 +174,7 @@ class _SortingFormState extends State<SortingForm> {
               labelText: '4th Item (Option D) *',
               isDense: true,
             ),
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Item must not be empty';
-              }
-              return null;
-            },
+            validator: (value) => _itemValidator(3, value),
           ),
           const SizedBox(height: 16),
           Card(

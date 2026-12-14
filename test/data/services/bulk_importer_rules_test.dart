@@ -91,4 +91,78 @@ void main() {
     expect(result.validQuestions, isEmpty);
     expect(result.errors.single.reason, contains('exactly one "|"'));
   });
+
+  group('structural content rules', () {
+    test('a sorting question with two equal items is rejected', () {
+      final result = _parse([_q(a: 'Bir', b: 'Bir', type: 'sorting')]);
+      expect(result.validQuestions, isEmpty);
+      expect(result.errors.single.reason,
+          contains('sorting question has a duplicate item'));
+    });
+
+    test('a sorting question with four distinct items is accepted', () {
+      final result =
+          _parse([_q(a: 'Bir', b: 'İki', c: 'Üç', d: 'Dört', type: 'sorting')]);
+      expect(result.errors, isEmpty);
+      expect(result.validQuestions, hasLength(1));
+    });
+
+    test('a multiple_choice question with duplicate options is rejected', () {
+      final result = _parse([_q(a: 'İstanbul', c: 'istanbul')]);
+      expect(result.validQuestions, isEmpty);
+      expect(result.errors.single.reason,
+          contains('multiple_choice question has a duplicate option'));
+    });
+
+    test('a matching question with equal left halves is rejected', () {
+      final result = _parse([
+        _q(a: 'x | 1', b: 'x | 2', c: 'z | 3', d: 'w | 4', type: 'matching'),
+      ]);
+      expect(result.validQuestions, isEmpty);
+      expect(result.errors.single.reason,
+          contains('duplicate left side'));
+    });
+
+    test('a matching question with equal right halves is rejected', () {
+      final result = _parse([
+        _q(a: 'x | 1', b: 'y | 1', c: 'z | 3', d: 'w | 4', type: 'matching'),
+      ]);
+      expect(result.validQuestions, isEmpty);
+      expect(result.errors.single.reason,
+          contains('duplicate right side'));
+    });
+
+    test('a matching question with an empty right half is rejected', () {
+      final result = _parse([
+        _q(a: 'x | ', b: 'y | 2', c: 'z | 3', d: 'w | 4', type: 'matching'),
+      ]);
+      expect(result.validQuestions, isEmpty);
+      expect(result.errors.single.reason,
+          contains('the right side is empty'));
+    });
+
+    test('a whitespace-only question text is rejected', () {
+      final result = _parse([_q(text: '   ')]);
+      expect(result.validQuestions, isEmpty);
+      expect(result.errors.single.reason,
+          contains('question_text is required'));
+    });
+
+    test('a whitespace-only option_a is rejected', () {
+      final result = _parse([_q(a: '  ', correct: 'B')]);
+      expect(result.validQuestions, isEmpty);
+      expect(result.errors.single.reason,
+          contains('option_a is required'));
+    });
+
+    test('a true_false question is stored with Doğru/Yanlış whatever the '
+        'input option text was', () {
+      // Bulk add normalizes true_false, so 10.25 can never fire from here;
+      // this pins that the normalization keeps it that way.
+      final result = _parse([_q(a: 'True', b: 'False', type: 'true_false')]);
+      expect(result.errors, isEmpty);
+      final q = result.validQuestions.single;
+      expect([q.optionA, q.optionB], ['Doğru', 'Yanlış']);
+    });
+  });
 }

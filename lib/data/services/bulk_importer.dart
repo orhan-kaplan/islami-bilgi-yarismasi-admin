@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../core/constants/validation_rules.dart';
 import '../models/question_model.dart';
 import 'content_validator.dart';
 
@@ -299,10 +300,12 @@ class BulkImporter {
   /// Applies type-specific normalization to a validated question.
   QuestionModel _normalizeQuestion(QuestionModel question) {
     switch (question.type) {
+      // Always the app's fixed texts, so validator rule 10.25 cannot fire
+      // on a bulk-added true_false question whatever the input said.
       case 'true_false':
         return question.copyWith(
-          optionA: 'Doğru',
-          optionB: 'Yanlış',
+          optionA: ValidationRules.trueFalseOptionA,
+          optionB: ValidationRules.trueFalseOptionB,
           optionC: '',
           optionD: '',
         );

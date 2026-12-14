@@ -167,6 +167,7 @@ Column
 **Formların kaydı bloklayan içeriği engellemesi:**
 - `MultipleChoiceForm`: Option C/D zorunludur (boş veya boşluktan oluşan değer reddedilir);
   boş bir şıkkı `correct_option` olarak seçmek de reddedilir — bkz. VALIDATION_RULES.md kural 20 ve 23.
+- `SortingForm` / `MultipleChoiceForm` / `MatchingForm`: tekrar eden içerik (sorting öğeleri trim sonrası birebir; çoktan seçmeli şıklar ve matching'in her sütunu Türkçe-duyarsız-harf) çakışan alanda adını veren hata (`Same as Option B ...`, `Same as Pair B`) ile reddedilir — bkz. VALIDATION_RULES.md kural 24, 25, 26. `TrueFalseForm` şık metinlerini `ValidationRules.trueFalseOptionA/B`'den yazar (kural 27).
 - `LevelForm` / `BookForm`: inline görsel seçici, yüklemeden sonra ContentState'e
   yazmadan önce formu `validate()` eder. Form geçersizse görsel sunucuya yüklenmiştir
   ama modele işlenmez; kullanıcıya alanları düzeltip Save'e basması söylenir.

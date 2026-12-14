@@ -302,9 +302,11 @@ void main() {
         'Pair D - Left',
         'Pair D - Right',
       ]) {
+        // Distinct text per field: equal halves in one column are rejected
+        // as duplicates (validator rule 10.24).
         await tester.enterText(
           find.widgetWithText(TextFormField, label),
-          'x',
+          'x $label',
         );
       }
       await tester.pumpAndSettle();
