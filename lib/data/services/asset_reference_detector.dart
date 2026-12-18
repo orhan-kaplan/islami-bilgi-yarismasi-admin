@@ -44,6 +44,8 @@ class AssetReferenceDetector {
   ///
   /// Accepts both App_Path (`assets/images/...`) and API_Path (`images/...`)
   /// formats and normalizes to App_Path.
+  static String normalizeToAppPath(String path) => _normalizeToAppPath(path);
+
   static String _normalizeToAppPath(String path) {
     if (AssetPathUtils.isValidAppPath(path)) {
       return path;
@@ -51,14 +53,16 @@ class AssetReferenceDetector {
     return AssetPathUtils.apiPathToAppPath(path);
   }
 
-  /// Finds all content items that reference the given [assetPath].
+  /// Finds all content items (and optional feedback player titles) that
+  /// reference the given [assetPath].
   ///
   /// The [assetPath] can be in either App_Path or API_Path format.
   /// Returns a list of [AssetReference] describing each referencing item.
   static List<AssetReference> findReferences(
     ContentState state,
-    String assetPath,
-  ) {
+    String assetPath, {
+    FeedbackContentState? feedback,
+  }) {
     final normalizedPath = _normalizeToAppPath(assetPath);
     final references = <AssetReference>[];
 
@@ -97,33 +101,81 @@ class AssetReferenceDetector {
       }
     }
 
+    // Check feedback player titles
+    if (feedback != null) {
+      for (final title in feedback.titles) {
+        if (title.profileImage.isNotEmpty &&
+            _normalizeToAppPath(title.profileImage) == normalizedPath) {
+          references.add(AssetReference(
+            type: AssetReferenceType.feedback,
+            name: title.title,
+            id: title.title,
+          ));
+        }
+      }
+    }
+
     return references;
   }
 
   /// Returns true if any content item references the given [assetPath].
   ///
   /// The [assetPath] can be in either App_Path or API_Path format.
-  static bool isReferenced(ContentState state, String assetPath) {
+  static bool isReferenced(
+    ContentState state,
+    String assetPath, {
+    FeedbackContentState? feedback,
+  }) {
     final normalizedPath = _normalizeToAppPath(assetPath);
 
-    // Check books
     for (final book in state.books) {
       if (book.assetImage == normalizedPath) return true;
     }
 
-    // Check levels
     for (final levels in state.contentFiles.values) {
       for (final level in levels) {
         if (level.assetImage == normalizedPath) return true;
       }
     }
 
-    // Check rewards
     for (final reward in state.rewards) {
       if (reward.assetImage == normalizedPath) return true;
     }
 
+    if (feedback != null) {
+      for (final title in feedback.titles) {
+        if (title.profileImage.isNotEmpty &&
+            _normalizeToAppPath(title.profileImage) == normalizedPath) {
+          return true;
+        }
+      }
+    }
+
     return false;
+  }
+
+  /// Finds game_config audio slots referencing [apiPath] (e.g. `audio/correct.mp3`).
+  static List<AssetReference> findAudioReferences(
+    GameConfigState gameConfig,
+    String apiPath,
+  ) {
+    const prefix = 'audio/';
+    final relative =
+        apiPath.startsWith(prefix) ? apiPath.substring(prefix.length) : apiPath;
+    final slots = <String, String>{
+      'audio.correct': gameConfig.audio.correct,
+      'audio.wrong': gameConfig.audio.wrong,
+      'audio.win': gameConfig.audio.win,
+    };
+    return [
+      for (final entry in slots.entries)
+        if (entry.value == relative)
+          AssetReference(
+            type: AssetReferenceType.gameConfig,
+            name: entry.key,
+            id: entry.key,
+          ),
+    ];
   }
 
   /// Finds everything that still uses the Lottie file at [apiPath]
@@ -192,16 +244,20 @@ class AssetReferenceDetector {
     return references;
   }
 
-  /// Returns all asset paths referenced by any content item in the state.
+  /// Returns all asset paths referenced by any content item (and optional
+  /// feedback player titles).
   ///
   /// Returned paths are in App_Path format (starting with `assets/`).
-  static Set<String> getAllReferencedPaths(ContentState state) {
+  static Set<String> getAllReferencedPaths(
+    ContentState state, {
+    FeedbackContentState? feedback,
+  }) {
     final paths = <String>{};
 
     // Collect from books
     for (final book in state.books) {
       if (book.assetImage.isNotEmpty) {
-        paths.add(book.assetImage);
+        paths.add(_normalizeToAppPath(book.assetImage));
       }
     }
 
@@ -209,7 +265,7 @@ class AssetReferenceDetector {
     for (final levels in state.contentFiles.values) {
       for (final level in levels) {
         if (level.assetImage != null && level.assetImage!.isNotEmpty) {
-          paths.add(level.assetImage!);
+          paths.add(_normalizeToAppPath(level.assetImage!));
         }
       }
     }
@@ -217,7 +273,16 @@ class AssetReferenceDetector {
     // Collect from rewards
     for (final reward in state.rewards) {
       if (reward.assetImage.isNotEmpty) {
-        paths.add(reward.assetImage);
+        paths.add(_normalizeToAppPath(reward.assetImage));
+      }
+    }
+
+    // Collect from feedback player titles
+    if (feedback != null) {
+      for (final title in feedback.titles) {
+        if (title.profileImage.isNotEmpty) {
+          paths.add(_normalizeToAppPath(title.profileImage));
+        }
       }
     }
 

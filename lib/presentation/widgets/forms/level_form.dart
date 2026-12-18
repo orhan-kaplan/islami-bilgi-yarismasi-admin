@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/level_model.dart';
+import '../../providers/auto_save_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../shared/confirm_dialog.dart';
@@ -52,6 +53,7 @@ class _LevelFormState extends ConsumerState<LevelForm> {
   late final TextEditingController _titleController;
   late final TextEditingController _unlockScoreController;
   late String? _assetImage;
+  bool _isSyncingFromWidget = false;
 
   bool get _isEditing => widget.level != null;
 
@@ -67,8 +69,6 @@ class _LevelFormState extends ConsumerState<LevelForm> {
     _categoryNameController = TextEditingController(
       text: level?.categoryName ?? '',
     );
-    // Sıra alanı disabled (drag-drop ile ayarlanır); sabit 1 ile açılınca
-    // ikinci level ardışıklık kuralını kırıp dosyanın kaydını blokluyordu.
     final levelCount =
         ref.read(contentStateProvider).contentFiles[widget.contentFile]?.length ??
             0;
@@ -80,10 +80,66 @@ class _LevelFormState extends ConsumerState<LevelForm> {
       text: level?.unlockScore.toString() ?? '0',
     );
     _assetImage = level?.assetImage;
+
+    _categoryNameController.addListener(_onDraftChanged);
+    _titleController.addListener(_onDraftChanged);
+    _unlockScoreController.addListener(_onDraftChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant LevelForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.level;
+    if (next != null && next != oldWidget.level) {
+      _isSyncingFromWidget = true;
+      if (_idController.text != next.id.toString()) {
+        _idController.text = next.id.toString();
+      }
+      if (_categoryNameController.text != next.categoryName) {
+        _categoryNameController.text = next.categoryName;
+      }
+      if (_levelOrderController.text != next.levelOrder.toString()) {
+        _levelOrderController.text = next.levelOrder.toString();
+      }
+      if (_titleController.text != next.title) {
+        _titleController.text = next.title;
+      }
+      if (_unlockScoreController.text != next.unlockScore.toString()) {
+        _unlockScoreController.text = next.unlockScore.toString();
+      }
+      _assetImage = next.assetImage;
+      _isSyncingFromWidget = false;
+    }
+  }
+
+  bool _computeIsDirty() {
+    final l = widget.level;
+    if (l == null) {
+      return _categoryNameController.text.isNotEmpty ||
+          _titleController.text.isNotEmpty ||
+          (_unlockScoreController.text != '0' &&
+              _unlockScoreController.text.isNotEmpty) ||
+          (_assetImage != null && _assetImage!.isNotEmpty);
+    }
+    return _categoryNameController.text != l.categoryName ||
+        _titleController.text != l.title ||
+        _unlockScoreController.text != l.unlockScore.toString() ||
+        _assetImage != l.assetImage;
+  }
+
+  void _onDraftChanged() {
+    if (_isSyncingFromWidget || !mounted) return;
+    final dirty = _computeIsDirty();
+    if (ref.read(formDraftDirtyProvider) != dirty) {
+      ref.read(formDraftDirtyProvider.notifier).state = dirty;
+    }
   }
 
   @override
   void dispose() {
+    _categoryNameController.removeListener(_onDraftChanged);
+    _titleController.removeListener(_onDraftChanged);
+    _unlockScoreController.removeListener(_onDraftChanged);
     _idController.dispose();
     _categoryNameController.dispose();
     _levelOrderController.dispose();
@@ -115,6 +171,7 @@ class _LevelFormState extends ConsumerState<LevelForm> {
     } else {
       notifier.addLevel(widget.contentFile, level);
     }
+    ref.read(formDraftDirtyProvider.notifier).state = false;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(_isEditing ? 'Level updated' : 'Level created')),

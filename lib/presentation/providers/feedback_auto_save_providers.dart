@@ -16,6 +16,20 @@ import 'feedback_content_providers.dart';
 /// Status of the feedback auto-save system.
 enum FeedbackSaveStatus { idle, saving, saved, error }
 
+/// Whether the in-memory feedback may be written to `data/feedback.json`.
+///
+/// Only once it was read from the server, the server had no file
+/// ([FeedbackLoadStatus.empty]), or it was imported/created via
+/// [FeedbackLoadNotifier.markLoaded]. Before that, or after a failed read, the
+/// state is [FeedbackContentState.empty] and writing it would wipe the file.
+/// (Validation happens to reject that empty document today; this guard does
+/// not rely on it.)
+final feedbackWritableProvider = Provider<bool>((ref) {
+  final status = ref.watch(feedbackLoadProvider);
+  return status == FeedbackLoadStatus.loaded ||
+      status == FeedbackLoadStatus.empty;
+});
+
 // =============================================================================
 // FeedbackAutoSaveController
 // =============================================================================
@@ -40,8 +54,12 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
   final Ref _ref;
   Timer? _debounceTimer;
   bool _hasPendingChange = false;
+  int _changeVersion = 0;
+  int _savedVersion = 0;
+  Future<bool>? _inFlightSave;
 
-  bool get hasPendingChange => _hasPendingChange;
+  bool get hasPendingChange =>
+      _hasPendingChange || _changeVersion != _savedVersion;
 
   static const Duration _debounceDuration = Duration(seconds: 2);
 
@@ -83,40 +101,74 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
   /// bakar. Aksi halde bağlantı kopukken yapılan düzenleme hiç kuyruğa
   /// girmiyor, yeniden bağlanınca da kaydedilmiyordu.
   void _onContentChanged() {
+    _changeVersion++;
     _hasPendingChange = true;
     // Cancel existing timer and start a new one
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounceDuration, () {
-      _saveFile();
+      _runSerializedSave(flushImmediate: false);
     });
   }
 
-  /// Saves feedback.json to the server.
-  ///
-  /// Before saving, runs validation. If errors exist, the save is blocked.
-  Future<void> _saveFile() async {
-    _debounceTimer = null;
+  Future<void> _runSerializedSave({
+    required bool flushImmediate,
+    bool force = false,
+  }) async {
+    if (!flushImmediate) {
+      _debounceTimer = null;
+    }
 
-    // Double-check connectivity before saving
-    if (!_ref.read(isServerConnectedProvider)) return;
+    while (_inFlightSave != null) {
+      await _inFlightSave;
+    }
 
+    while (force || hasPendingChange) {
+      if (flushImmediate) {
+        _debounceTimer?.cancel();
+        _debounceTimer = null;
+      } else if (_debounceTimer != null) {
+        // Another edit started a fresh debounce timer; let it coalesce.
+        return;
+      }
+
+      final shouldForce = force;
+      force = false;
+      final saveFuture = _saveOnce(force: shouldForce);
+      _inFlightSave = saveFuture;
+      final shouldContinue = await saveFuture;
+      if (identical(_inFlightSave, saveFuture)) {
+        _inFlightSave = null;
+      }
+      if (!shouldContinue) break;
+    }
+  }
+
+  /// Validates and writes a single snapshot of `feedback.json`.
+  /// Returns `true` if a newer edit arrived while this snapshot was running
+  /// and should be saved immediately.
+  Future<bool> _saveOnce({bool force = false}) async {
+    if (!mounted) return false;
+    if (!_ref.read(feedbackWritableProvider)) return false;
+    if (!_ref.read(isServerConnectedProvider)) return false;
+    if (!force && !hasPendingChange) return false;
+
+    final targetVersion = _changeVersion;
     final contentState = _ref.read(feedbackContentProvider);
 
     // Validate before saving — block save if validation fails
     final errors = await validateFeedbackData(contentState);
+    if (!mounted) return false;
     if (errors.isNotEmpty) {
-      _hasPendingChange = true;
-      if (mounted) {
-        state = FeedbackSaveStatus.error;
+      if (_changeVersion != targetVersion) {
+        // A newer edit arrived during async validation; evaluate it next.
+        return _debounceTimer == null;
       }
-      return;
+      _hasPendingChange = true;
+      state = FeedbackSaveStatus.error;
+      return false;
     }
 
-    _hasPendingChange = false;
-
-    if (mounted) {
-      state = FeedbackSaveStatus.saving;
-    }
+    state = FeedbackSaveStatus.saving;
 
     try {
       final client = _ref.read(assetServerClientProvider);
@@ -126,41 +178,51 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
 
       await client.putFile('data/feedback.json', bytes);
 
+      _savedVersion = targetVersion;
+      _hasPendingChange = _changeVersion != _savedVersion;
+
+      if (_hasPendingChange) {
+        // Ensure a newer edit that arrived without an active timer (e.g. during
+        // async validation or an explicit flush) is never stranded.
+        return _debounceTimer == null;
+      }
+
       if (mounted) {
         state = FeedbackSaveStatus.saved;
-        // Reset to idle after a brief delay
         Future.delayed(const Duration(seconds: 2), () {
-          if (mounted && state == FeedbackSaveStatus.saved) {
+          if (mounted && state == FeedbackSaveStatus.saved && !hasPendingChange) {
             state = FeedbackSaveStatus.idle;
           }
         });
       }
+      return false;
     } catch (_) {
-      // Yazım başarısız oldu: değişikliği kuyrukta tut, yoksa sonraki flush
-      // "pending yok" diye hemen döner ve düzenleme tarayıcı belleğinde kalır.
       _hasPendingChange = true;
       if (mounted) {
         state = FeedbackSaveStatus.error;
       }
+      return false;
     }
   }
 
-  /// Flushes any pending debounced save immediately.
-  ///
-  /// Called by Ctrl/Cmd+S to force-save pending changes without
-  /// waiting for the debounce timer to expire.
-  /// [force] writes even when no debounce flag is set (reconnect Save after
-  /// a ZIP import that auto-save never observed).
+  /// Flushes any pending debounced save immediately, serializing behind any
+  /// currently in-flight PUT request.
   Future<void> flushPendingSave({bool force = false}) async {
     _debounceTimer?.cancel();
     _debounceTimer = null;
 
-    if (!force && !_hasPendingChange) return;
+    while (_inFlightSave != null) {
+      await _inFlightSave;
+    }
 
-    // Don't save if server is not connected
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+
+    if (!force && !hasPendingChange) return;
+    if (!_ref.read(feedbackWritableProvider)) return;
     if (!_ref.read(isServerConnectedProvider)) return;
 
-    await _saveFile();
+    await _runSerializedSave(flushImmediate: true, force: force);
   }
 
   @override
@@ -168,6 +230,7 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
     _debounceTimer?.cancel();
     _debounceTimer = null;
     _hasPendingChange = false;
+    _savedVersion = _changeVersion;
     super.dispose();
   }
 }

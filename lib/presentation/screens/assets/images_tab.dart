@@ -9,6 +9,7 @@ import '../../providers/asset_providers.dart';
 import '../../providers/asset_server_providers.dart';
 import '../../providers/connectivity_providers.dart';
 import '../../providers/content_providers.dart';
+import '../../providers/feedback_content_providers.dart';
 import '../../../core/constants/asset_server_config.dart';
 import 'asset_error_view.dart';
 import 'asset_delete_guard.dart';
@@ -281,11 +282,15 @@ class _ImagesTabState extends ConsumerState<ImagesTab>
   }
 
   Future<void> _deleteImage(FileEntry entry) async {
-    // Check references first
+    // Check references across quiz content and feedback player titles
     final contentState = ref.read(contentStateProvider);
+    final feedbackState = ref.read(feedbackContentProvider);
     final appPath = AssetPathUtils.apiPathToAppPath(entry.path);
-    final references =
-        AssetReferenceDetector.findReferences(contentState, appPath);
+    final references = AssetReferenceDetector.findReferences(
+      contentState,
+      appPath,
+      feedback: feedbackState,
+    );
 
     if (references.isNotEmpty) {
       // Block deletion — show references
@@ -467,6 +472,7 @@ class _ImageCard extends StatelessWidget {
           Expanded(
             child: Image.network(
               _thumbnailUrl,
+              cacheWidth: 360,
               fit: BoxFit.cover,
               errorBuilder: (context, error, stackTrace) =>
                   const AssetThumbnailError(),

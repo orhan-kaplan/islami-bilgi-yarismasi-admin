@@ -12,6 +12,16 @@ import 'game_config_providers.dart';
 
 enum GameConfigSaveStatus { idle, saving, saved, error }
 
+/// Whether the in-memory config may be written to `data/game_config.json`.
+///
+/// Only once it was read from the server (a 404 counts: there is nothing to
+/// overwrite) or imported via [GameConfigLoadNotifier.markLoaded]. Before
+/// that, or after a failed read, the state holds [GameConfigState.defaults],
+/// and writing it would replace the real file with them.
+final gameConfigWritableProvider = Provider<bool>((ref) {
+  return ref.watch(gameConfigLoadProvider) == GameConfigLoadStatus.loaded;
+});
+
 class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
   GameConfigAutoSaveController(this._ref) : super(GameConfigSaveStatus.idle) {
     _init();
@@ -20,8 +30,12 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
   final Ref _ref;
   Timer? _debounceTimer;
   bool _hasPendingChange = false;
+  int _changeVersion = 0;
+  int _savedVersion = 0;
+  Future<bool>? _inFlightSave;
 
-  bool get hasPendingChange => _hasPendingChange;
+  bool get hasPendingChange =>
+      _hasPendingChange || _changeVersion != _savedVersion;
 
   static const Duration _debounceDuration = Duration(seconds: 2);
 
@@ -51,18 +65,53 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
   /// bağlantıya bakar. Aksi halde bağlantı kopukken yapılan düzenleme hiç
   /// kuyruğa girmiyor, yeniden bağlanınca da kaydedilmiyordu.
   void _onContentChanged() {
+    _changeVersion++;
     _hasPendingChange = true;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounceDuration, () {
-      _saveFile();
+      _runSerializedSave(flushImmediate: false);
     });
   }
 
-  Future<void> _saveFile() async {
-    _debounceTimer = null;
+  Future<void> _runSerializedSave({
+    required bool flushImmediate,
+    bool force = false,
+  }) async {
+    if (!flushImmediate) {
+      _debounceTimer = null;
+    }
 
-    if (!_ref.read(isServerConnectedProvider)) return;
+    while (_inFlightSave != null) {
+      await _inFlightSave;
+    }
 
+    while (force || hasPendingChange) {
+      if (flushImmediate) {
+        _debounceTimer?.cancel();
+        _debounceTimer = null;
+      } else if (_debounceTimer != null) {
+        return;
+      }
+
+      final shouldForce = force;
+      force = false;
+      final saveFuture = _saveOnce(force: shouldForce);
+      _inFlightSave = saveFuture;
+      final shouldContinue = await saveFuture;
+      if (identical(_inFlightSave, saveFuture)) {
+        _inFlightSave = null;
+      }
+      if (!shouldContinue) break;
+    }
+  }
+
+  Future<bool> _saveOnce({bool force = false}) async {
+    if (!mounted) return false;
+    if (!_ref.read(gameConfigWritableProvider)) return false;
+    if (!_ref.read(isServerConnectedProvider)) return false;
+    if (!force && !hasPendingChange) return false;
+
+    final targetVersion = _changeVersion;
     final contentState = _ref.read(gameConfigProvider);
 
     final errors = validateGameConfigData(contentState);
@@ -71,10 +120,8 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
       if (mounted) {
         state = GameConfigSaveStatus.error;
       }
-      return;
+      return false;
     }
-
-    _hasPendingChange = false;
 
     if (mounted) {
       state = GameConfigSaveStatus.saving;
@@ -88,21 +135,30 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
 
       await client.putFile('data/game_config.json', bytes);
 
+      _savedVersion = targetVersion;
+      _hasPendingChange = _changeVersion != _savedVersion;
+
+      if (_hasPendingChange) {
+        return _debounceTimer == null;
+      }
+
       if (mounted) {
         state = GameConfigSaveStatus.saved;
         Future.delayed(const Duration(seconds: 2), () {
-          if (mounted && state == GameConfigSaveStatus.saved) {
+          if (mounted &&
+              state == GameConfigSaveStatus.saved &&
+              !hasPendingChange) {
             state = GameConfigSaveStatus.idle;
           }
         });
       }
+      return false;
     } catch (_) {
-      // Yazım başarısız oldu: değişikliği kuyrukta tut, yoksa sonraki flush
-      // "pending yok" diye hemen döner ve düzenleme tarayıcı belleğinde kalır.
       _hasPendingChange = true;
       if (mounted) {
         state = GameConfigSaveStatus.error;
       }
+      return false;
     }
   }
 
@@ -110,11 +166,18 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
     _debounceTimer?.cancel();
     _debounceTimer = null;
 
-    if (!force && !_hasPendingChange) return;
+    while (_inFlightSave != null) {
+      await _inFlightSave;
+    }
 
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+
+    if (!force && !hasPendingChange) return;
+    if (!_ref.read(gameConfigWritableProvider)) return;
     if (!_ref.read(isServerConnectedProvider)) return;
 
-    await _saveFile();
+    await _runSerializedSave(flushImmediate: true, force: force);
   }
 
   @override
@@ -122,6 +185,7 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
     _debounceTimer?.cancel();
     _debounceTimer = null;
     _hasPendingChange = false;
+    _savedVersion = _changeVersion;
     super.dispose();
   }
 }

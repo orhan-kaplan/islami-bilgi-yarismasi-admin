@@ -41,6 +41,20 @@ class _HadithFormState extends ConsumerState<HadithForm> {
   }
 
   @override
+  void didUpdateWidget(covariant HadithForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.hadith;
+    if (next != null && next != oldWidget.hadith) {
+      if (_textController.text != next.text) {
+        _textController.text = next.text;
+      }
+      if (_sourceController.text != next.source) {
+        _sourceController.text = next.source;
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _textController.dispose();
     _sourceController.dispose();

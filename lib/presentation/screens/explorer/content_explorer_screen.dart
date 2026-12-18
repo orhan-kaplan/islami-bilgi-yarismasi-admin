@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/auto_save_providers.dart';
 import '../../providers/changelog_provider.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
+import '../../widgets/shared/confirm_dialog.dart';
 import 'bulk_add_dialog.dart';
 import 'edit_panel.dart';
 import 'json_preview_panel.dart';
@@ -98,16 +100,82 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
   /// indiriyordu — formun kendi yatay padding'i tek başına 32px.
   static const double _minEditPanelWidth = 300;
 
-  void _onItemSelected(SelectedItem item) {
+  bool _isSameSelection(SelectedItem? a, SelectedItem? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    return switch ((a, b)) {
+      (SelectedSeries(seriesId: final idA), SelectedSeries(seriesId: final idB)) =>
+        idA == idB,
+      (SelectedBook(bookId: final idA), SelectedBook(bookId: final idB)) =>
+        idA == idB,
+      (
+        SelectedLevel(contentFile: final fA, levelId: final idA),
+        SelectedLevel(contentFile: final fB, levelId: final idB),
+      ) =>
+        fA == fB && idA == idB,
+      (
+        SelectedQuestion(
+          contentFile: final fA,
+          levelId: final lA,
+          questionIndex: final qA,
+        ),
+        SelectedQuestion(
+          contentFile: final fB,
+          levelId: final lB,
+          questionIndex: final qB,
+        ),
+      ) =>
+        fA == fB && lA == lB && qA == qB,
+      (CreateSeries(), CreateSeries()) => true,
+      (CreateBook(seriesId: final sA), CreateBook(seriesId: final sB)) =>
+        sA == sB,
+      (
+        CreateLevel(contentFile: final fA, bookId: final bA),
+        CreateLevel(contentFile: final fB, bookId: final bB),
+      ) =>
+        fA == fB && bA == bB,
+      (
+        CreateQuestion(contentFile: final fA, levelId: final lA),
+        CreateQuestion(contentFile: final fB, levelId: final lB),
+      ) =>
+        fA == fB && lA == lB,
+      _ => false,
+    };
+  }
+
+  Future<void> _onItemSelected(SelectedItem item) async {
+    if (_isSameSelection(_selectedItem, item)) return;
+
+    if (ref.read(formDraftDirtyProvider)) {
+      final discard = await ConfirmDialog.show(
+        context: context,
+        title: 'Discard unsaved changes?',
+        message:
+            'You have unsaved changes in the current form. Switching items '
+            'will discard them.',
+        confirmLabel: 'Discard',
+        isDestructive: true,
+      );
+      if (!discard || !mounted) return;
+      ref.read(formDraftDirtyProvider.notifier).state = false;
+    }
+
     setState(() {
       _selectedItem = item;
     });
   }
 
-  /// Silinen öğenin seçimi panelde asılı kalmamalı: EditPanel aynı ValueKey'i
-  /// koruyup form State'ini yeniden kullanıyor, silinen kayıt eski
-  /// değerleriyle dolu bir "create" formuna dönüşüyordu.
+  /// Clears selection without prompting after a created item transitions to edit
+  /// mode (where save already cleared the draft dirty state).
+  void _onItemCreated(SelectedItem item) {
+    ref.read(formDraftDirtyProvider.notifier).state = false;
+    setState(() {
+      _selectedItem = item;
+    });
+  }
+
   void _onItemDeleted() {
+    ref.read(formDraftDirtyProvider.notifier).state = false;
     setState(() {
       _selectedItem = null;
     });
@@ -118,6 +186,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     final restored =
         ref.read(historyProvider.notifier).undo(currentState);
     if (restored != null) {
+      ref.read(formDraftDirtyProvider.notifier).state = false;
       ref.read(contentStateProvider.notifier).importContent(restored);
     }
   }
@@ -127,6 +196,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     final restored =
         ref.read(historyProvider.notifier).redo(currentState);
     if (restored != null) {
+      ref.read(formDraftDirtyProvider.notifier).state = false;
       ref.read(contentStateProvider.notifier).importContent(restored);
     }
   }
@@ -379,7 +449,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
                     child: EditPanel(
                       selectedItem: _selectedItem,
                       onDeleted: _onItemDeleted,
-                      onCreated: _onItemSelected,
+                      onCreated: _onItemCreated,
                     ),
                   ),
                   if (jsonPreviewVisible) ...[

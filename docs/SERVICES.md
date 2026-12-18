@@ -255,7 +255,7 @@ void downloadFile(Uint8List bytes, String filename)
 2. `URL.createObjectURL(blob)` ile geçici URL üretilir
 3. Gizli `<a>` elementi oluşturulur (`download` attribute ile)
 4. `anchor.click()` tetiklenir → tarayıcı indirme başlar
-5. Element kaldırılır ve URL revoke edilir (bellek temizliği)
+5. Element kaldırılır ve `URL.revokeObjectURL` 1 saniye gecikmeli çalıştırılır (Safari/Firefox'ta indirme başlamadan Blob URL'in iptal edilmemesi için)
 
 
 ---
@@ -274,7 +274,7 @@ Ses önizlemesi için `HTMLAudioElement`'in ince bir sarmalayıcısı. Doğrudan
 | `play(url, {onEnded, onError})` | `url`'i baştan çalar; çalan başka bir şey varsa önce durdurur |
 | `resume()` | Duraklatılmış sesi bulunduğu yerden devam ettirir |
 | `pause()` | Konumu koruyarak duraklatır |
-| `stop()` | Oynatmayı bitirir ve elementi bırakır |
+| `stop()` | Oynatmayı durdurur, `src`'yi temizleyip `load()` çağırarak tarayıcı ses tamponunu serbest bırakır ve elementi bırakır |
 
 ---
 
@@ -312,13 +312,15 @@ Türkçe büyük/küçük harf dönüşümü yapar. `ı` ve `i` farklı harfler 
 
 ```dart
 class SearchResult {
-  final Set<int> matchingSeriesIds;      // Doğrudan eşleşen seriler
-  final Set<int> matchingBookIds;        // Doğrudan eşleşen kitaplar
-  final Set<int> matchingLevelIds;       // Doğrudan eşleşen level'lar
-  final Set<int> matchingQuestionIndices; // levelId * 1000 + questionIndex
-  final Set<int> visibleSeriesIds;       // Eşleşen + ata seriler
-  final Set<int> visibleBookIds;         // Eşleşen + ata kitaplar
-  final Set<int> visibleLevelIds;        // Eşleşen + ata level'lar
+  final Set<int> matchingSeriesIds;         // Doğrudan eşleşen seriler
+  final Set<int> matchingBookIds;           // Doğrudan eşleşen kitaplar
+  final Set<int> matchingLevelIds;          // Doğrudan eşleşen level'lar
+  final Set<int> matchingQuestionIndices;   // Geriye dönük uyumlu kodlama
+  final Set<(int, int)> matchingQuestionKeys; // Çakışmasız (levelId, questionIndex)
+  final Set<int> visibleSeriesIds;          // Eşleşen + ata seriler
+  final Set<int> visibleBookIds;            // Eşleşen + ata kitaplar
+  final Set<int> visibleLevelIds;           // Eşleşen + ata level'lar
+  bool isQuestionMatch(int levelId, int questionIndex);
 }
 ```
 
@@ -408,7 +410,7 @@ class BulkImportError {
 
 Yerel Asset Server ile HTTP iletişimi sağlar.
 
-**Yol kodlama**: `{path}` alan tüm metotlar (`files`, `list`, `folders`, `code-references`) URL'yi `_uri()` ile kurar — her yol parçası ayrı ayrı percent-encode edilir, `/` dizin ayırıcı kalır. Eskiden yol olduğu gibi eklendiği için dosya adındaki `#` fragment, `?` query başlatıyordu: `a#1.png` → `images/a`, `a.png#b.png` ise sessizce `a.png`'ye yazıyordu. Sunucu yolu dosya sistemine dokunmadan önce decode eder.
+**Yol kodlama**: `{path}` alan tüm metotlar (`files`, `list`, `folders`, `code-references`) ve `AssetServerConfig.fileUrl`/`listUrl` yardımcıları her yol parçasını ayrı ayrı percent-encode eder, `/` dizin ayırıcı kalır. Dosya adındaki `#` veya `?` karakterleri URL yolunu erken kesmez; sunucu yolu dosya sistemine dokunmadan önce decode eder.
 
 ### Constructor
 
@@ -474,9 +476,10 @@ ContentState'teki `asset_image` referanslarını tarar. Silme işlemlerinde refe
 
 | Metot | Açıklama |
 |-------|----------|
-| `findReferences(ContentState, String)` | Verilen path'i referans eden tüm içerik öğelerini döndürür |
-| `isReferenced(ContentState, String)` | Path herhangi bir öğe tarafından referans ediliyorsa `true` |
-| `getAllReferencedPaths(ContentState)` | Tüm referans edilen asset path'lerini döndürür |
+| `findReferences(ContentState, String, {FeedbackContentState? feedback})` | Verilen path'i referans eden kitap, level, ödül ve opsiyonel `feedback.titles[].profileImage` öğelerini döndürür |
+| `isReferenced(ContentState, String, {FeedbackContentState? feedback})` | Path herhangi bir öğe tarafından referans ediliyorsa `true` |
+| `findAudioReferences(GameConfigState, String)` | `game_config.json` `audio` slotlarındaki ses referanslarını döndürür |
+| `getAllReferencedPaths(ContentState, {FeedbackContentState? feedback})` | Tüm referans edilen normalize App_Path'leri döndürür |
 
 ---
 

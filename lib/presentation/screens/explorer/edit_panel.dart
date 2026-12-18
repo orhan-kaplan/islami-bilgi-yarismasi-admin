@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/question_model.dart';
+import '../../providers/auto_save_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../../widgets/forms/book_form.dart';
@@ -162,6 +163,7 @@ class EditPanel extends ConsumerWidget {
         ref
             .read(contentStateProvider.notifier)
             .updateQuestion(contentFile, levelId, questionIndex, updatedQuestion);
+        ref.read(formDraftDirtyProvider.notifier).state = false;
         _notify(context, 'Question updated');
       },
     );
@@ -182,6 +184,7 @@ class EditPanel extends ConsumerWidget {
 
         final notifier = ref.read(contentStateProvider.notifier);
         notifier.addQuestion(contentFile, levelId, newQuestion);
+        ref.read(formDraftDirtyProvider.notifier).state = false;
         _notify(context, 'Question created');
 
         final levels = ref.read(contentStateProvider).contentFiles[contentFile];

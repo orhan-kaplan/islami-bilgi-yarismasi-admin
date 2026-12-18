@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/series_model.dart';
+import '../../providers/auto_save_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../shared/confirm_dialog.dart';
@@ -38,6 +39,7 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
   late final TextEditingController _iconEmojiController;
   late final TextEditingController _descriptionController;
   late bool _isLocked;
+  bool _isSyncingFromWidget = false;
 
   bool get _isEditing => widget.series != null;
 
@@ -51,8 +53,6 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
       text: series != null ? series.id.toString() : notifier.nextSeriesId.toString(),
     );
     _nameController = TextEditingController(text: series?.name ?? '');
-    // Sıra alanı disabled; sabit 1 ile açılınca ikinci seri ardışıklık
-    // kuralını kırıp series.json'ın kaydını blokluyordu.
     final seriesCount = ref.read(contentStateProvider).series.length;
     _sortOrderController = TextEditingController(
       text: series?.sortOrder.toString() ?? '${seriesCount + 1}',
@@ -60,10 +60,66 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
     _iconEmojiController = TextEditingController(text: series?.iconEmoji ?? '');
     _descriptionController = TextEditingController(text: series?.description ?? '');
     _isLocked = series?.isLocked ?? false;
+
+    _nameController.addListener(_onDraftChanged);
+    _iconEmojiController.addListener(_onDraftChanged);
+    _descriptionController.addListener(_onDraftChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant SeriesForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.series;
+    if (next != null && next != oldWidget.series) {
+      _isSyncingFromWidget = true;
+      if (_idController.text != next.id.toString()) {
+        _idController.text = next.id.toString();
+      }
+      if (_nameController.text != next.name) {
+        _nameController.text = next.name;
+      }
+      if (_sortOrderController.text != next.sortOrder.toString()) {
+        _sortOrderController.text = next.sortOrder.toString();
+      }
+      if (_iconEmojiController.text != next.iconEmoji) {
+        _iconEmojiController.text = next.iconEmoji;
+      }
+      final nextDesc = next.description ?? '';
+      if (_descriptionController.text != nextDesc) {
+        _descriptionController.text = nextDesc;
+      }
+      _isLocked = next.isLocked;
+      _isSyncingFromWidget = false;
+    }
+  }
+
+  bool _computeIsDirty() {
+    final s = widget.series;
+    if (s == null) {
+      return _nameController.text.isNotEmpty ||
+          _iconEmojiController.text.isNotEmpty ||
+          _descriptionController.text.isNotEmpty ||
+          _isLocked;
+    }
+    return _nameController.text != s.name ||
+        _iconEmojiController.text != s.iconEmoji ||
+        _descriptionController.text != (s.description ?? '') ||
+        _isLocked != s.isLocked;
+  }
+
+  void _onDraftChanged() {
+    if (_isSyncingFromWidget || !mounted) return;
+    final dirty = _computeIsDirty();
+    if (ref.read(formDraftDirtyProvider) != dirty) {
+      ref.read(formDraftDirtyProvider.notifier).state = dirty;
+    }
   }
 
   @override
   void dispose() {
+    _nameController.removeListener(_onDraftChanged);
+    _iconEmojiController.removeListener(_onDraftChanged);
+    _descriptionController.removeListener(_onDraftChanged);
     _idController.dispose();
     _nameController.dispose();
     _sortOrderController.dispose();
@@ -95,6 +151,7 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
     } else {
       notifier.addSeries(series);
     }
+    ref.read(formDraftDirtyProvider.notifier).state = false;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(_isEditing ? 'Series updated' : 'Series created')),
@@ -234,7 +291,10 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
             SwitchListTile(
               title: const Text('Is Locked'),
               value: _isLocked,
-              onChanged: (value) => setState(() => _isLocked = value),
+              onChanged: (value) {
+                setState(() => _isLocked = value);
+                _onDraftChanged();
+              },
             ),
             const SizedBox(height: 16),
             TextFormField(

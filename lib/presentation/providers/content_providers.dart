@@ -15,6 +15,13 @@ class ContentNotifier extends StateNotifier<ContentState> {
   ContentNotifier([ContentState? initialState])
       : super(initialState ?? ContentState.empty());
 
+  /// Memoized maximum IDs from the constructor/imported baseline so we never
+  /// mutate [initialState] in the constructor and never re-scan the full
+  /// question tree on individual edits.
+  IdCounters? _initialUsedIds;
+
+  IdCounters get _floorIds => _initialUsedIds ??= super.state.usedIds;
+
   // ---------------------------------------------------------------------------
   // Import
   // ---------------------------------------------------------------------------
@@ -26,7 +33,12 @@ class ContentNotifier extends StateNotifier<ContentState> {
   /// questions were numbered show up as unsaved and auto-save writes the ids
   /// back to disk.
   void importContent(ContentState newState) {
-    state = _withQuestionIds(newState);
+    final numbered = _withQuestionIds(newState);
+    final used = numbered.usedIds;
+    _initialUsedIds = (_initialUsedIds ?? IdCounters.zero).atLeast(used);
+    state = numbered.copyWith(
+      idCounters: numbered.idCounters.atLeast(used),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -35,7 +47,10 @@ class ContentNotifier extends StateNotifier<ContentState> {
 
   void addSeries(SeriesModel series) {
     if (state.series.any((s) => s.id == series.id)) return;
-    state = state.copyWith(series: [...state.series, series]);
+    state = state.copyWith(
+      series: [...state.series, series],
+      idCounters: state.idCounters.atLeast(IdCounters(series: series.id)),
+    );
   }
 
   void updateSeries(SeriesModel updated) {
@@ -96,6 +111,7 @@ class ContentNotifier extends StateNotifier<ContentState> {
     state = state.copyWith(
       books: [...state.books, book],
       contentFiles: updatedMap,
+      idCounters: state.idCounters.atLeast(IdCounters(book: book.id)),
     );
   }
 
@@ -182,6 +198,15 @@ class ContentNotifier extends StateNotifier<ContentState> {
   // Level CRUD
   // ---------------------------------------------------------------------------
 
+  static int _maxQuestionIdIn(List<QuestionModel> questions) {
+    var maxId = 0;
+    for (final q in questions) {
+      final id = q.id;
+      if (id != null && id > maxId) maxId = id;
+    }
+    return maxId;
+  }
+
   /// Adds a level to the specified content file's level list.
   void addLevel(String contentFile, LevelModel level) {
     final idTaken = state.contentFiles.values
@@ -191,7 +216,15 @@ class ContentNotifier extends StateNotifier<ContentState> {
     final currentLevels = state.contentFiles[contentFile] ?? [];
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
     updatedMap[contentFile] = [...currentLevels, level];
-    state = state.copyWith(contentFiles: updatedMap);
+    state = state.copyWith(
+      contentFiles: updatedMap,
+      idCounters: state.idCounters.atLeast(
+        IdCounters(
+          level: level.id,
+          question: _maxQuestionIdIn(level.questions),
+        ),
+      ),
+    );
   }
 
   /// Updates a level by ID within the specified content file.
@@ -201,7 +234,15 @@ class ContentNotifier extends StateNotifier<ContentState> {
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
     updatedMap[contentFile] =
         currentLevels.map((l) => l.id == updated.id ? updated : l).toList();
-    state = state.copyWith(contentFiles: updatedMap);
+    state = state.copyWith(
+      contentFiles: updatedMap,
+      idCounters: state.idCounters.atLeast(
+        IdCounters(
+          level: updated.id,
+          question: _maxQuestionIdIn(updated.questions),
+        ),
+      ),
+    );
   }
 
   /// Deletes a level and all its questions from the specified content file.
@@ -270,7 +311,8 @@ class ContentNotifier extends StateNotifier<ContentState> {
   void addQuestion(String contentFile, int levelId, QuestionModel question) {
     final currentLevels = state.contentFiles[contentFile];
     if (currentLevels == null) return;
-    question = question.copyWith(id: nextQuestionId);
+    final assignedId = nextQuestionId;
+    question = question.copyWith(id: assignedId);
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
     updatedMap[contentFile] = currentLevels.map((l) {
       if (l.id == levelId) {
@@ -278,7 +320,10 @@ class ContentNotifier extends StateNotifier<ContentState> {
       }
       return l;
     }).toList();
-    state = state.copyWith(contentFiles: updatedMap);
+    state = state.copyWith(
+      contentFiles: updatedMap,
+      idCounters: state.idCounters.atLeast(IdCounters(question: assignedId)),
+    );
   }
 
   /// Updates a question at the specified index within a level.
@@ -290,21 +335,31 @@ class ContentNotifier extends StateNotifier<ContentState> {
       String contentFile, int levelId, int questionIndex, QuestionModel updated) {
     final currentLevels = state.contentFiles[contentFile];
     if (currentLevels == null) return;
+    var maxQId = 0;
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
     updatedMap[contentFile] = currentLevels.map((l) {
       if (l.id == levelId) {
         final newQuestions = List<QuestionModel>.from(l.questions);
         if (questionIndex >= 0 && questionIndex < newQuestions.length) {
           final existingId = newQuestions[questionIndex].id;
-          newQuestions[questionIndex] = existingId == null
+          final applied = existingId == null
               ? updated
               : updated.copyWith(id: existingId);
+          newQuestions[questionIndex] = applied;
+          if (applied.id != null && applied.id! > maxQId) {
+            maxQId = applied.id!;
+          }
         }
         return l.copyWith(questions: newQuestions);
       }
       return l;
     }).toList();
-    state = state.copyWith(contentFiles: updatedMap);
+    state = state.copyWith(
+      contentFiles: updatedMap,
+      idCounters: maxQId > 0
+          ? state.idCounters.atLeast(IdCounters(question: maxQId))
+          : state.idCounters,
+    );
   }
 
   /// Removes a question at the specified index within a level.
@@ -404,21 +459,30 @@ class ContentNotifier extends StateNotifier<ContentState> {
   // Auto-ID Generation
   // ---------------------------------------------------------------------------
 
-  /// Every state change keeps [ContentState.idCounters] at or above both
-  /// the previous counters and the ids in the new content, so counters only
-  /// ever grow: deleting an item or undoing an add never frees its id.
+  /// Every state change keeps [ContentState.idCounters] monotonically at or
+  /// above the previous counters and initial floor without scanning the full
+  /// question tree on unrelated mutations.
   @override
   set state(ContentState value) {
+    final floor = _floorIds;
     super.state = value.copyWith(
-      idCounters: value.idCounters
-          .atLeast(super.state.idCounters)
-          .atLeast(value.usedIds),
+      idCounters: value.idCounters.atLeast(super.state.idCounters).atLeast(floor),
     );
   }
 
-  /// Highest issued ids, including any still in content (a state passed to
-  /// the constructor bypasses the [state] setter).
-  IdCounters get _issued => state.idCounters.atLeast(state.usedIds);
+  /// Raises [ContentState.idCounters] to at least [floor], field by field.
+  ///
+  /// Used to fold in the counters recorded on the server, so a session that
+  /// was not loaded from it never issues (or writes back) a lower counter.
+  /// Local values above [floor] are kept; content is otherwise untouched.
+  void mergeIdCounters(IdCounters floor) {
+    final merged = state.idCounters.atLeast(floor);
+    if (merged == state.idCounters) return;
+    state = state.copyWith(idCounters: merged);
+  }
+
+  /// Highest issued ids, including any present in an unmutated constructor state.
+  IdCounters get _issued => state.idCounters.atLeast(_floorIds);
 
   /// Returns the next series ID: one above the highest ever issued.
   int get nextSeriesId => _issued.series + 1;

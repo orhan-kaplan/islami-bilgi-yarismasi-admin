@@ -75,7 +75,12 @@ class WebAudioPlayback implements AudioPlayback {
 
   @override
   void stop() {
-    _element?.pause();
+    final element = _element;
     _element = null;
+    if (element != null) {
+      element.pause();
+      element.src = '';
+      element.load();
+    }
   }
 }

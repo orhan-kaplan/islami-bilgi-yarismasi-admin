@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../core/constants/validation_rules.dart';
 import '../../../core/utils/text_comparison.dart';
 import '../../../data/models/question_model.dart';
+import 'question_draft_controller.dart';
 
 /// Form for creating/editing a matching question.
 ///
@@ -18,6 +19,8 @@ class MatchingForm extends StatefulWidget {
     this.question,
     required this.onSave,
     this.onQuestionTextChanged,
+    this.draftController,
+    this.onDirtyChanged,
   });
 
   /// The question to edit, or null to create a new one.
@@ -28,6 +31,9 @@ class MatchingForm extends StatefulWidget {
 
   /// Callback when the question text field changes (for duplicate detection).
   final ValueChanged<String>? onQuestionTextChanged;
+
+  final QuestionDraftController? draftController;
+  final ValueChanged<bool>? onDirtyChanged;
 
   @override
   State<MatchingForm> createState() => _MatchingFormState();
@@ -48,6 +54,7 @@ class _MatchingFormState extends State<MatchingForm> {
   late final TextEditingController _rightCController;
   late final TextEditingController _leftDController;
   late final TextEditingController _rightDController;
+  bool _isSyncingFromWidget = false;
 
   @override
   void initState() {
@@ -56,7 +63,6 @@ class _MatchingFormState extends State<MatchingForm> {
     _questionTextController = TextEditingController(text: q?.questionText ?? '');
     _explanationController = TextEditingController(text: q?.explanation ?? '');
 
-    // Parse existing options by splitting on '|'
     final partsA = _splitOption(q?.optionA);
     final partsB = _splitOption(q?.optionB);
     final partsC = _splitOption(q?.optionC);
@@ -72,10 +78,73 @@ class _MatchingFormState extends State<MatchingForm> {
     _rightDController = TextEditingController(text: partsD.$2);
 
     _questionTextController.addListener(_notifyQuestionTextChanged);
+    _explanationController.addListener(_notifyDraftChanged);
+    for (final c in [..._leftControllers, ..._rightControllers]) {
+      c.addListener(_notifyDraftChanged);
+    }
+    widget.draftController?.register(_buildDraftQuestion);
+  }
+
+  @override
+  void didUpdateWidget(covariant MatchingForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.draftController != widget.draftController) {
+      oldWidget.draftController?.unregister(_buildDraftQuestion);
+      widget.draftController?.register(_buildDraftQuestion);
+    }
+    final next = widget.question;
+    if (next != null && next != oldWidget.question) {
+      _isSyncingFromWidget = true;
+      if (_questionTextController.text != next.questionText) {
+        _questionTextController.text = next.questionText;
+      }
+      final nextExp = next.explanation ?? '';
+      if (_explanationController.text != nextExp) {
+        _explanationController.text = nextExp;
+      }
+      final pairs = [
+        _splitOption(next.optionA),
+        _splitOption(next.optionB),
+        _splitOption(next.optionC),
+        _splitOption(next.optionD),
+      ];
+      for (var i = 0; i < 4; i++) {
+        if (_leftControllers[i].text != pairs[i].$1) {
+          _leftControllers[i].text = pairs[i].$1;
+        }
+        if (_rightControllers[i].text != pairs[i].$2) {
+          _rightControllers[i].text = pairs[i].$2;
+        }
+      }
+      _isSyncingFromWidget = false;
+    }
+  }
+
+  bool _computeIsDirty() {
+    final q = widget.question;
+    if (q == null) {
+      return _questionTextController.text.isNotEmpty ||
+          _explanationController.text.isNotEmpty ||
+          _leftControllers.any((c) => c.text.isNotEmpty) ||
+          _rightControllers.any((c) => c.text.isNotEmpty);
+    }
+    return _questionTextController.text != q.questionText ||
+        _explanationController.text != (q.explanation ?? '') ||
+        _buildOption(_leftAController, _rightAController) != q.optionA ||
+        _buildOption(_leftBController, _rightBController) != q.optionB ||
+        _buildOption(_leftCController, _rightCController) != q.optionC ||
+        _buildOption(_leftDController, _rightDController) != q.optionD;
+  }
+
+  void _notifyDraftChanged() {
+    if (_isSyncingFromWidget) return;
+    widget.onDirtyChanged?.call(_computeIsDirty());
   }
 
   void _notifyQuestionTextChanged() {
+    if (_isSyncingFromWidget) return;
     widget.onQuestionTextChanged?.call(_questionTextController.text);
+    _notifyDraftChanged();
   }
 
   (String, String) _splitOption(String? option) {
@@ -89,7 +158,12 @@ class _MatchingFormState extends State<MatchingForm> {
 
   @override
   void dispose() {
+    widget.draftController?.unregister(_buildDraftQuestion);
     _questionTextController.removeListener(_notifyQuestionTextChanged);
+    _explanationController.removeListener(_notifyDraftChanged);
+    for (final c in [..._leftControllers, ..._rightControllers]) {
+      c.removeListener(_notifyDraftChanged);
+    }
     _questionTextController.dispose();
     _explanationController.dispose();
     _leftAController.dispose();
@@ -107,10 +181,9 @@ class _MatchingFormState extends State<MatchingForm> {
     return '${left.text.trim()} | ${right.text.trim()}';
   }
 
-  void _save() {
-    if (!_formKey.currentState!.validate()) return;
-
-    final question = QuestionModel(
+  QuestionModel _buildDraftQuestion() {
+    return QuestionModel(
+      id: widget.question?.id,
       questionText: _questionTextController.text.trim(),
       optionA: _buildOption(_leftAController, _rightAController),
       optionB: _buildOption(_leftBController, _rightBController),
@@ -122,8 +195,12 @@ class _MatchingFormState extends State<MatchingForm> {
           : _explanationController.text.trim(),
       type: 'matching',
     );
+  }
 
-    widget.onSave(question);
+  void _save() {
+    if (!_formKey.currentState!.validate()) return;
+
+    widget.onSave(_buildDraftQuestion());
   }
 
   @override

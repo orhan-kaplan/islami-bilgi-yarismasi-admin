@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/content_state.dart';
 import '../../data/services/asset_server_client.dart';
 import '../../data/services/content_file_mapping.dart';
+import '../../data/services/content_validator.dart';
 import '../../data/services/json_serializer.dart';
 import '../../data/services/save_gating.dart';
 import 'asset_server_providers.dart';
@@ -18,6 +19,7 @@ import 'feedback_content_providers.dart';
 import 'game_config_auto_save_providers.dart';
 import 'game_config_providers.dart';
 import 'history_providers.dart';
+import 'id_counters_sync_providers.dart';
 import 'validation_providers.dart';
 
 // =============================================================================
@@ -67,6 +69,10 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
   /// Initializes the controller by waiting for auto-load to complete,
   /// then starts listening to content state changes.
   void _init() {
+    // Instantiates the counters sync so it starts its merge on connect, not
+    // only on the first counters write.
+    _ref.read(serverIdCountersSyncProvider);
+
     // If auto-load is already complete, start listening immediately
     final autoLoadComplete = _ref.read(autoLoadCompleteProvider);
     if (autoLoadComplete) {
@@ -82,11 +88,24 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     });
   }
 
-  /// Starts listening to content state changes.
+  /// Starts listening to content state and validation changes.
   void _startListening() {
     _ref.listen<ContentState>(contentStateProvider, (previous, next) {
       if (previous == null) return;
       _onContentChanged(previous, next);
+    });
+
+    // Listen to freshly recomputed validation results so any file previously
+    // blocked by a cross-file validation error (e.g. a book waiting for its
+    // target series to be created) is automatically rescheduled once valid.
+    _ref.listen<List<ValidationIssue>>(validationResultsProvider,
+        (previous, next) {
+      if (_blockedFiles.isEmpty) return;
+      for (final blockedPath in _blockedFiles) {
+        if (isSaveAllowedForFile(blockedPath, next)) {
+          _scheduleDebouncedSave(blockedPath);
+        }
+      }
     });
 
     // Anything that already differs from the saved baseline when listening
@@ -99,22 +118,19 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     }
   }
 
-  /// Determines which files changed and schedules debounced saves.
-  ///
-  /// Değişiklikler bağlantı yokken de kuyruğa alınır. Bağlantı kopukken
-  /// bunları hiç kaydetmemek, yeniden bağlanınca yapılan flush'ın sessizce
-  /// boşa çıkmasına — düzenlemenin yalnızca tarayıcı belleğinde kalmasına —
-  /// yol açıyordu. Asıl yazma [_saveFile] içinde yine bağlantıya bakar.
+  void _scheduleDebouncedSave(String filePath) {
+    _pendingFiles.add(filePath);
+    _debounceTimers[filePath]?.cancel();
+    _debounceTimers[filePath] = Timer(_debounceDuration, () {
+      _saveFile(filePath);
+    });
+  }
+
   void _onContentChanged(ContentState previous, ContentState current) {
     final changedFiles = getChangedFiles(previous, current);
 
     for (final filePath in changedFiles) {
-      _pendingFiles.add(filePath);
-      // Cancel existing timer for this file and start a new one
-      _debounceTimers[filePath]?.cancel();
-      _debounceTimers[filePath] = Timer(_debounceDuration, () {
-        _saveFile(filePath);
-      });
+      _scheduleDebouncedSave(filePath);
     }
   }
 
@@ -138,6 +154,21 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
         state = SaveStatus.error;
       }
       return;
+    }
+
+    // The server's counters must be folded in first, or this write could
+    // lower them. Not merged (GET failed) means not written, and the file
+    // stays pending so the next save retries.
+    if (apiPath == idCountersApiPath) {
+      final merged =
+          await _ref.read(serverIdCountersSyncProvider).ensureMerged();
+      if (!mounted) return;
+      if (!merged) {
+        _pendingFiles.add(apiPath);
+        _blockedFiles.add(apiPath);
+        state = SaveStatus.error;
+        return;
+      }
     }
 
     _pendingFiles.remove(apiPath);
@@ -323,21 +354,36 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
       state = SaveStatus.saving;
     }
 
-    final client = _ref.read(assetServerClientProvider);
-    final contentState = _ref.read(contentStateProvider);
     final failedFiles = <String>{};
 
-    for (final apiPath in allowedFiles) {
-      try {
-        if (await _writeFile(client, apiPath, contentState)) {
-          _mergeSavedFileIntoBaseline(apiPath, contentState);
-        }
-        _blockedFiles.remove(apiPath);
-      } catch (_) {
-        // One rejected file must not cancel the rest of the batch.
-        failedFiles.add(apiPath);
+    // Same counters gate as [_saveFile]; awaited before the state is read so
+    // the batch serializes the merged counters.
+    if (allowedFiles.contains(idCountersApiPath)) {
+      final merged =
+          await _ref.read(serverIdCountersSyncProvider).ensureMerged();
+      if (!mounted) return;
+      if (!merged) {
+        allowedFiles.remove(idCountersApiPath);
+        failedFiles.add(idCountersApiPath);
       }
     }
+
+    final client = _ref.read(assetServerClientProvider);
+    final contentState = _ref.read(contentStateProvider);
+
+    await Future.wait(
+      allowedFiles.map((apiPath) async {
+        try {
+          if (await _writeFile(client, apiPath, contentState)) {
+            _mergeSavedFileIntoBaseline(apiPath, contentState);
+          }
+          _blockedFiles.remove(apiPath);
+        } catch (_) {
+          // One rejected file must not cancel the rest of the batch.
+          failedFiles.add(apiPath);
+        }
+      }),
+    );
 
     // Failed writes stay pending so the next flush retries them.
     _pendingFiles.addAll(failedFiles);
@@ -396,12 +442,18 @@ final hasSaveErrorProvider = Provider<bool>((ref) {
       ref.watch(gameConfigSaveStatusProvider) == GameConfigSaveStatus.error;
 });
 
+/// Tracks whether the currently open edit form in Content Explorer has unsaved
+/// draft field modifications that have not yet been committed to [ContentState].
+final formDraftDirtyProvider = StateProvider<bool>((ref) => false);
+
 /// Anything that must not be discarded without a prompt.
 ///
 /// [isDirtyProvider] only compares quiz [ContentState] to the baseline, so
-/// feedback / game_config pending writes and a never-baselined local tree
-/// were invisible to beforeunload and the reconnect dialog.
+/// feedback / game_config pending writes, unsaved form drafts, and a
+/// never-baselined local tree were invisible to beforeunload and the reconnect
+/// dialog.
 final hasUnsavedWorkProvider = Provider<bool>((ref) {
+  if (ref.watch(formDraftDirtyProvider)) return true;
   if (ref.watch(isDirtyProvider)) return true;
   if (ref.watch(hasSaveErrorProvider)) return true;
 
@@ -426,6 +478,27 @@ final hasUnsavedWorkProvider = Provider<bool>((ref) {
   }
   return false;
 });
+
+/// Sidecar files that a save skips because they were never loaded.
+///
+/// `game_config.json` / `feedback.json` are only written once read from the
+/// server or imported (see [gameConfigWritableProvider] and
+/// [feedbackWritableProvider]). A skipped write is not a save error, so the
+/// save actions name these files instead of leaving the user to assume they
+/// were written.
+final unwritableSidecarFilesProvider = Provider<List<String>>((ref) {
+  return [
+    if (!ref.watch(gameConfigWritableProvider)) 'game_config.json',
+    if (!ref.watch(feedbackWritableProvider)) 'feedback.json',
+  ];
+});
+
+/// Snackbar text for a save action: [base], plus the files it skips.
+String saveSnackBarMessage(String base, List<String> skippedFiles) {
+  if (skippedFiles.isEmpty) return base;
+  return '$base Skipped ${skippedFiles.join(' and ')}: not loaded from the '
+      'server (reload or import them first).';
+}
 
 /// ZIP / keep-local session that has not been GET-loaded from the server.
 final hasUnsyncedLocalSessionProvider = Provider<bool>((ref) {

@@ -26,21 +26,23 @@ class AssetServerConfig {
   /// `POST /api/sync-pubspec` — mobil uygulamanın pubspec.yaml'ını günceller.
   static String get syncPubspecUrl => '$baseUrl/api/sync-pubspec';
 
-  /// Assets kökünden göreli bir dosyanın URL'i.
-  ///
-  /// [cacheBuster] verilirse `?t=` parametresi eklenir — tarayıcı, üzerine
-  /// yazılan görselleri önbellekten servis etmesin diye kullanılır. `null`
-  /// ise parametre eklenmez.
-  static String fileUrl(String path, {Object? cacheBuster}) {
+  static String _encodePathSegments(String path) {
     final normalized = path.startsWith('/') ? path.substring(1) : path;
-    final url = '$baseUrl/api/files/$normalized';
+    if (normalized.isEmpty) return '';
+    return normalized.split('/').map(Uri.encodeComponent).join('/');
+  }
+
+  /// Builds a file URL relative to the assets root with percent-encoded path segments.
+  static String fileUrl(String path, {Object? cacheBuster}) {
+    final encoded = _encodePathSegments(path);
+    final url = '$baseUrl/api/files/$encoded';
     return cacheBuster == null ? url : '$url?t=$cacheBuster';
   }
 
-  /// Bir dizinin listelenme URL'i (`GET /api/list/<path>`).
+  /// Builds a directory listing URL (`GET /api/list/<path>`) with percent-encoded segments.
   static String listUrl(String path) {
-    final normalized = path.startsWith('/') ? path.substring(1) : path;
-    return '$baseUrl/api/list/$normalized';
+    final encoded = _encodePathSegments(path);
+    return '$baseUrl/api/list/$encoded';
   }
 
   /// Şu anki zaman damgasından bir cache-buster üretir.

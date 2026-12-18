@@ -32,6 +32,7 @@ class _RewardFormState extends ConsumerState<RewardForm> {
   late final TextEditingController _descriptionController;
   late String _assetImage;
   late int? _selectedBookId;
+  int _externalSyncRevision = 0;
 
   bool get _isEditing => widget.reward != null;
 
@@ -45,6 +46,25 @@ class _RewardFormState extends ConsumerState<RewardForm> {
     );
     _assetImage = reward?.assetImage ?? '';
     _selectedBookId = reward?.unlockBookId;
+  }
+
+  @override
+  void didUpdateWidget(covariant RewardForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.reward;
+    if (next != null && next != oldWidget.reward) {
+      if (_titleController.text != next.title) {
+        _titleController.text = next.title;
+      }
+      if (_descriptionController.text != next.description) {
+        _descriptionController.text = next.description;
+      }
+      _assetImage = next.assetImage;
+      if (_selectedBookId != next.unlockBookId) {
+        _selectedBookId = next.unlockBookId;
+        _externalSyncRevision++;
+      }
+    }
   }
 
   @override
@@ -163,6 +183,7 @@ class _RewardFormState extends ConsumerState<RewardForm> {
             ),
             const SizedBox(height: 16),
             DropdownButtonFormField<int>(
+              key: ValueKey('reward_book_$_externalSyncRevision'),
               initialValue: _selectedBookId,
               decoration: const InputDecoration(
                 labelText: 'Unlock Book *',

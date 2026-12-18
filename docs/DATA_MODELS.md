@@ -324,8 +324,9 @@ Detaylı CRUD ve ekran davranışı için `docs/PROVIDERS.md` ("Feedback İçeri
 | `ScoreClause` | Min doğruluk/min doğru sayısı koşulu |
 | `LearnedBand` | Öğrenme yüzdesi bandı (key + eşik) |
 | `TimeSlotConfig` | Gün içi zaman dilimi persona tanımı |
-| `QuizGameConfig` | Normal quiz kuralları (can, puan, süre) |
-| `SpeedQuizGameConfig` | Hız modu skorlama/süre kuralları |
+| `QuizGameConfig` | Normal quiz kuralları (can, puan, soru süre limiti `questionTimeLimitSeconds`) |
+| `SpeedQuizGameConfig` | Hız modu süre, uyarı saniyesi, ardışık yanlış limiti ve skor/ceza çarpanları |
+| `AudioGameConfig` | Doğru/yanlış/kazanma ses dosya adları (`correct`, `wrong`, `win`) |
 | `DailyGoalGameConfig` | Günlük hedef eşikleri |
 | `LottieGameConfig` | Feedback Lottie animasyon yolları |
 | `CopyGameConfig` | Yapılandırılabilir metin/kopya |

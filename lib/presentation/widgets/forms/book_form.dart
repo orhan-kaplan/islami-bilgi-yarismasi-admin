@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/book_model.dart';
 import '../../providers/asset_server_providers.dart';
+import '../../providers/auto_save_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../shared/confirm_dialog.dart';
@@ -51,6 +52,8 @@ class _BookFormState extends ConsumerState<BookForm> {
   late final TextEditingController _contentFileController;
   late int? _selectedSeriesId;
   bool _showAssetImageError = false;
+  bool _isSyncingFromWidget = false;
+  int _externalSyncRevision = 0;
 
   bool get _isEditing => widget.book != null;
 
@@ -66,8 +69,6 @@ class _BookFormState extends ConsumerState<BookForm> {
     _titleController = TextEditingController(text: book?.title ?? '');
     _descriptionController = TextEditingController(text: book?.description ?? '');
     _assetImage = book?.assetImage ?? '';
-    // Sıra alanı disabled; sabit 1 ile açılınca serideki ikinci kitap
-    // ardışıklık kuralını kırıp books.json'ın kaydını blokluyordu.
     final seriesBookCount = ref
         .read(contentStateProvider)
         .books
@@ -80,10 +81,66 @@ class _BookFormState extends ConsumerState<BookForm> {
       text: book?.contentFile ?? 'book_${_idController.text}.json',
     );
     _selectedSeriesId = book?.seriesId ?? widget.seriesId;
+
+    _titleController.addListener(_onDraftChanged);
+    _descriptionController.addListener(_onDraftChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant BookForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.book;
+    if (next != null && next != oldWidget.book) {
+      _isSyncingFromWidget = true;
+      if (_idController.text != next.id.toString()) {
+        _idController.text = next.id.toString();
+      }
+      if (_titleController.text != next.title) {
+        _titleController.text = next.title;
+      }
+      if (_descriptionController.text != next.description) {
+        _descriptionController.text = next.description;
+      }
+      if (_bookOrderController.text != next.bookOrder.toString()) {
+        _bookOrderController.text = next.bookOrder.toString();
+      }
+      if (_contentFileController.text != next.contentFile) {
+        _contentFileController.text = next.contentFile;
+      }
+      _assetImage = next.assetImage;
+      if (_selectedSeriesId != next.seriesId) {
+        _selectedSeriesId = next.seriesId;
+        _externalSyncRevision++;
+      }
+      _isSyncingFromWidget = false;
+    }
+  }
+
+  bool _computeIsDirty() {
+    final b = widget.book;
+    if (b == null) {
+      return _titleController.text.isNotEmpty ||
+          _descriptionController.text.isNotEmpty ||
+          _assetImage.isNotEmpty;
+    }
+    return _titleController.text != b.title ||
+        _descriptionController.text != b.description ||
+        _assetImage != b.assetImage ||
+        _selectedSeriesId != b.seriesId;
+  }
+
+  void _onDraftChanged() {
+    if (_isSyncingFromWidget || !mounted) return;
+    final dirty = _computeIsDirty();
+    if (ref.read(formDraftDirtyProvider) != dirty) {
+      ref.read(formDraftDirtyProvider.notifier).state = dirty;
+    }
   }
 
   @override
   void dispose() {
+    _titleController.removeListener(_onDraftChanged);
+    _descriptionController.removeListener(_onDraftChanged);
     _idController.dispose();
     _titleController.dispose();
     _descriptionController.dispose();
@@ -122,8 +179,10 @@ class _BookFormState extends ConsumerState<BookForm> {
 
     if (_isEditing) {
       notifier.updateBook(book);
+      ref.read(formDraftDirtyProvider.notifier).state = false;
     } else {
       notifier.addBook(book);
+      ref.read(formDraftDirtyProvider.notifier).state = false;
       // Create the book's image folder and sync pubspec.yaml
       try {
         final client = ref.read(assetServerClientProvider);
@@ -377,6 +436,7 @@ class _BookFormState extends ConsumerState<BookForm> {
             ),
             const SizedBox(height: 16),
             DropdownButtonFormField<int>(
+              key: ValueKey('book_series_$_externalSyncRevision'),
               initialValue: _selectedSeriesId,
               decoration: const InputDecoration(
                 labelText: 'Series *',
@@ -387,7 +447,10 @@ class _BookFormState extends ConsumerState<BookForm> {
                         child: Text(s.name),
                       ))
                   .toList(),
-              onChanged: (value) => setState(() => _selectedSeriesId = value),
+              onChanged: (value) {
+                setState(() => _selectedSeriesId = value);
+                _onDraftChanged();
+              },
               validator: (value) {
                 if (value == null) return 'Series must be selected';
                 return null;

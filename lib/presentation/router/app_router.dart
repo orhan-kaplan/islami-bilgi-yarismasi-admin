@@ -93,10 +93,12 @@ class _AppShellState extends ConsumerState<AppShell> {
                     .read(gameConfigAutoSaveProvider.notifier)
                     .flushPendingSave(force: true);
                 ref.read(autoLoadProvider.notifier).markSyncedToServer();
+                final skipped = ref.read(unwritableSidecarFilesProvider);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Saving changes to server...'),
-                    duration: Duration(seconds: 2),
+                  SnackBar(
+                    content: Text(saveSnackBarMessage(
+                        'Saving changes to server...', skipped)),
+                    duration: Duration(seconds: skipped.isEmpty ? 2 : 6),
                   ),
                 );
               },
@@ -397,10 +399,14 @@ final routerProvider = Provider<GoRouter>((ref) {
                           .read(gameConfigAutoSaveProvider.notifier)
                           .flushPendingSave(force: true);
                       ref.read(autoLoadProvider.notifier).markSyncedToServer();
+                      final skipped =
+                          ref.read(unwritableSidecarFilesProvider);
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Saving...'),
-                          duration: Duration(seconds: 2),
+                        SnackBar(
+                          content:
+                              Text(saveSnackBarMessage('Saving...', skipped)),
+                          duration:
+                              Duration(seconds: skipped.isEmpty ? 2 : 6),
                         ),
                       );
                     } else {

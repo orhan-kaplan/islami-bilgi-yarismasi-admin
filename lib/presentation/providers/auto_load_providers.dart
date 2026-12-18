@@ -142,41 +142,48 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
       await client.health();
       serverReachable = true;
 
-      // 2. Fetch core data files
-      final seriesJson = await client.getFileAsString('data/series.json');
-      final booksJson = await client.getFileAsString('data/books.json');
-      final rewardsJson = await client.getFileAsString('data/rewards.json');
-      final hadithsJson = await client.getFileAsString('data/hadiths.json');
-
-      // 3. Parse core data
-      final series = parser.parseSeries(seriesJson);
-      final books = parser.parseBooks(booksJson);
-      final rewards = parser.parseRewards(rewardsJson);
-      final hadiths = parser.parseHadiths(hadithsJson);
-
-      // Optional: content written before id counters existed has no file;
-      // importContent then derives the counters from the ids in content and
-      // auto-save writes the file.
-      var idCounters = IdCounters.zero;
-      try {
-        idCounters = parser.parseIdCounters(
-            await client.getFileAsString('data/id_counters.json'));
-      } on AssetServerException catch (e) {
-        if (e.statusCode != 404) rethrow;
-      }
-
-      // 4. List content directory and fetch all content files
-      final contentEntries = await client.listDirectory('data/content');
-      final contentFiles = <String, dynamic>{};
-
-      for (final entry in contentEntries) {
-        if (entry.type == 'file' && entry.name.endsWith('.json')) {
-          final contentJson =
-              await client.getFileAsString('data/content/${entry.name}');
-          final levels = parser.parseContentFile(contentJson);
-          contentFiles[entry.name] = levels;
+      // 2. Fetch core data files, optional id_counters, and content directory listing in parallel.
+      Future<IdCounters> loadIdCounters() async {
+        try {
+          return parser.parseIdCounters(
+            await client.getFileAsString('data/id_counters.json'),
+          );
+        } on AssetServerException catch (e) {
+          if (e.statusCode != 404) rethrow;
+          return IdCounters.zero;
         }
       }
+
+      final coreResults = await Future.wait<Object>([
+        client.getFileAsString('data/series.json'),
+        client.getFileAsString('data/books.json'),
+        client.getFileAsString('data/rewards.json'),
+        client.getFileAsString('data/hadiths.json'),
+        loadIdCounters(),
+        client.listDirectory('data/content'),
+      ]);
+
+      final series = parser.parseSeries(coreResults[0] as String);
+      final books = parser.parseBooks(coreResults[1] as String);
+      final rewards = parser.parseRewards(coreResults[2] as String);
+      final hadiths = parser.parseHadiths(coreResults[3] as String);
+      final idCounters = coreResults[4] as IdCounters;
+      final contentEntries = coreResults[5] as List<FileEntry>;
+
+      // 3. Fetch all content files in parallel while preserving directory order.
+      final jsonEntries = contentEntries
+          .where((e) => e.type == 'file' && e.name.endsWith('.json'))
+          .toList();
+      final parsedEntries = await Future.wait(
+        jsonEntries.map((entry) async {
+          final contentJson =
+              await client.getFileAsString('data/content/${entry.name}');
+          return MapEntry(entry.name, parser.parseContentFile(contentJson));
+        }),
+      );
+      final contentFiles = <String, dynamic>{
+        for (final entry in parsedEntries) entry.key: entry.value,
+      };
 
       // 5. Construct ContentState
       final loadedState = ContentState(

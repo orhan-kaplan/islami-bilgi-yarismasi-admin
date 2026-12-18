@@ -141,8 +141,9 @@ Column
 - Arama aktifken drag devre dışı
 
 **Kullanıcı etkileşimleri:**
-- Ağaçta öğe seçimi → sağ panelde form açılır
-- Form üzerinden CRUD işlemleri (history push ile undo desteği)
+- Ağaçta öğe seçimi → sağ panelde form açılır (açık formda kaydedilmemiş taslak değişiklik varsa `formDraftDirtyProvider` üzerinden önce "Discard unsaved changes?" onayı istenir)
+- Form üzerinden CRUD işlemleri (history push ile undo desteği; Undo/Redo sonrası açık formlar `didUpdateWidget` ile alanlarını anında tazeler)
+- Soru formunda "Preview" butonu (`QuestionDraftController`) henüz kaydedilmemiş canlı taslak alanlarını önizler
 - Sıralama değiştirme (drag-drop)
 - Toplu soru ekleme (Bulk Add)
 - JSON preview görüntüleme

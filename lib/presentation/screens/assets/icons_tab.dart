@@ -2,10 +2,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/services/asset_path_utils.dart';
+import '../../../data/services/asset_reference_detector.dart';
 import '../../../data/services/asset_server_client.dart';
 import '../../providers/asset_providers.dart';
 import '../../providers/asset_server_providers.dart';
 import '../../providers/connectivity_providers.dart';
+import '../../providers/content_providers.dart';
+import '../../providers/feedback_content_providers.dart';
 import '../../../core/constants/asset_server_config.dart';
 import 'asset_error_view.dart';
 import 'asset_delete_guard.dart';
@@ -166,6 +170,44 @@ class _IconsTabState extends ConsumerState<IconsTab>
   }
 
   Future<void> _deleteIcon(FileEntry entry) async {
+    final contentState = ref.read(contentStateProvider);
+    final feedbackState = ref.read(feedbackContentProvider);
+    final references = AssetReferenceDetector.findReferences(
+      contentState,
+      AssetPathUtils.apiPathToAppPath(entry.path),
+      feedback: feedbackState,
+    );
+    if (references.isNotEmpty) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Cannot Delete'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${entry.name} is referenced by the following items:'),
+              const SizedBox(height: 8),
+              ...references.map(
+                (r) => Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 4),
+                  child: Text('• ${r.type.name}: ${r.name}'),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     if (!mounted) return;
     final confirmed = await confirmAssetDelete(
       context: context,
@@ -215,6 +257,7 @@ class _IconCard extends StatelessWidget {
           Expanded(
             child: Image.network(
               _thumbnailUrl,
+              cacheWidth: 160,
               fit: BoxFit.contain,
               errorBuilder: (context, error, stackTrace) =>
                   const AssetThumbnailError(),

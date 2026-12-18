@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -6,7 +7,9 @@ import 'package:web/web.dart' as web;
 /// Triggers a browser download of the given bytes with the specified filename.
 ///
 /// Creates a Blob from the bytes, generates an object URL, creates an anchor
-/// element with the download attribute, triggers a click, and revokes the URL.
+/// element with the download attribute, triggers a click, and revokes the URL
+/// asynchronously so Safari/Firefox do not abort the download before reading
+/// the Blob.
 void downloadFile(Uint8List bytes, String filename) {
   final blob = web.Blob(
     [bytes.toJS].toJS,
@@ -23,7 +26,8 @@ void downloadFile(Uint8List bytes, String filename) {
   web.document.body?.appendChild(anchor);
   anchor.click();
 
-  // Clean up
   web.document.body?.removeChild(anchor);
-  web.URL.revokeObjectURL(url);
+  Timer(const Duration(seconds: 1), () {
+    web.URL.revokeObjectURL(url);
+  });
 }

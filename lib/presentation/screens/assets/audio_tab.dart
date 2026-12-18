@@ -2,11 +2,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/services/asset_reference_detector.dart';
 import '../../../data/services/asset_server_client.dart';
 import '../../../data/services/audio_playback.dart';
 import '../../providers/asset_providers.dart';
 import '../../providers/asset_server_providers.dart';
 import '../../providers/connectivity_providers.dart';
+import '../../providers/game_config_providers.dart';
 import '../../../core/constants/asset_server_config.dart';
 import 'asset_error_view.dart';
 import 'asset_delete_guard.dart';
@@ -29,9 +31,10 @@ class _AudioTabState extends ConsumerState<AudioTab>
   /// Currently playing audio file path (null if nothing is playing).
   String? _playingPath;
 
-  /// Duraklatılmış dosya — tekrar Play'e basınca baştan değil kaldığı
-  /// yerden devam etmesi için tutuluyor.
+  /// Paused audio path so pressing Play resumes instead of restarting.
   String? _pausedPath;
+
+  int _cacheBuster = DateTime.now().millisecondsSinceEpoch;
 
   /// `dispose` sırasında `ref` okunamıyor; oynatıcıya baştan tutunuyoruz.
   late final AudioPlayback _player;
@@ -75,7 +78,7 @@ class _AudioTabState extends ConsumerState<AudioTab>
     }
 
     _player.play(
-      AssetServerConfig.fileUrl(entry.path),
+      AssetServerConfig.fileUrl(entry.path, cacheBuster: _cacheBuster),
       onEnded: () {
         if (!mounted) return;
         setState(() {
@@ -110,6 +113,9 @@ class _AudioTabState extends ConsumerState<AudioTab>
 
   void _invalidateList() {
     ref.invalidate(assetListProvider);
+    setState(() {
+      _cacheBuster = DateTime.now().millisecondsSinceEpoch;
+    });
   }
 
   @override
@@ -236,6 +242,41 @@ class _AudioTabState extends ConsumerState<AudioTab>
   }
 
   Future<void> _deleteAudio(FileEntry entry) async {
+    final audioRefs = AssetReferenceDetector.findAudioReferences(
+      ref.read(gameConfigProvider),
+      entry.path,
+    );
+    if (audioRefs.isNotEmpty) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Cannot Delete'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${entry.name} is referenced in game_config.json:'),
+              const SizedBox(height: 8),
+              ...audioRefs.map(
+                (r) => Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 4),
+                  child: Text('• ${r.name}'),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     if (!mounted) return;
     final confirmed = await confirmAssetDelete(
       context: context,

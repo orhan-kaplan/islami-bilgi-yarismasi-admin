@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/validation_rules.dart';
 import '../../../core/utils/text_comparison.dart';
 import '../../../data/models/question_model.dart';
+import 'question_draft_controller.dart';
 
 /// Form for creating/editing a sorting question.
 ///
@@ -16,6 +17,8 @@ class SortingForm extends StatefulWidget {
     this.question,
     required this.onSave,
     this.onQuestionTextChanged,
+    this.draftController,
+    this.onDirtyChanged,
   });
 
   /// The question to edit, or null to create a new one.
@@ -26,6 +29,9 @@ class SortingForm extends StatefulWidget {
 
   /// Callback when the question text field changes (for duplicate detection).
   final ValueChanged<String>? onQuestionTextChanged;
+
+  final QuestionDraftController? draftController;
+  final ValueChanged<bool>? onDirtyChanged;
 
   @override
   State<SortingForm> createState() => _SortingFormState();
@@ -40,6 +46,7 @@ class _SortingFormState extends State<SortingForm> {
   late final TextEditingController _optionCController;
   late final TextEditingController _optionDController;
   late final TextEditingController _explanationController;
+  bool _isSyncingFromWidget = false;
 
   @override
   void initState() {
@@ -53,15 +60,80 @@ class _SortingFormState extends State<SortingForm> {
     _explanationController = TextEditingController(text: q?.explanation ?? '');
 
     _questionTextController.addListener(_notifyQuestionTextChanged);
+    for (final c in _itemControllers) {
+      c.addListener(_notifyDraftChanged);
+    }
+    _explanationController.addListener(_notifyDraftChanged);
+    widget.draftController?.register(_buildDraftQuestion);
+  }
+
+  @override
+  void didUpdateWidget(covariant SortingForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.draftController != widget.draftController) {
+      oldWidget.draftController?.unregister(_buildDraftQuestion);
+      widget.draftController?.register(_buildDraftQuestion);
+    }
+    final next = widget.question;
+    if (next != null && next != oldWidget.question) {
+      _isSyncingFromWidget = true;
+      if (_questionTextController.text != next.questionText) {
+        _questionTextController.text = next.questionText;
+      }
+      if (_optionAController.text != next.optionA) {
+        _optionAController.text = next.optionA;
+      }
+      if (_optionBController.text != next.optionB) {
+        _optionBController.text = next.optionB;
+      }
+      if (_optionCController.text != next.optionC) {
+        _optionCController.text = next.optionC;
+      }
+      if (_optionDController.text != next.optionD) {
+        _optionDController.text = next.optionD;
+      }
+      final nextExp = next.explanation ?? '';
+      if (_explanationController.text != nextExp) {
+        _explanationController.text = nextExp;
+      }
+      _isSyncingFromWidget = false;
+    }
+  }
+
+  bool _computeIsDirty() {
+    final q = widget.question;
+    if (q == null) {
+      return _questionTextController.text.isNotEmpty ||
+          _itemControllers.any((c) => c.text.isNotEmpty) ||
+          _explanationController.text.isNotEmpty;
+    }
+    return _questionTextController.text != q.questionText ||
+        _optionAController.text != q.optionA ||
+        _optionBController.text != q.optionB ||
+        _optionCController.text != q.optionC ||
+        _optionDController.text != q.optionD ||
+        _explanationController.text != (q.explanation ?? '');
+  }
+
+  void _notifyDraftChanged() {
+    if (_isSyncingFromWidget) return;
+    widget.onDirtyChanged?.call(_computeIsDirty());
   }
 
   void _notifyQuestionTextChanged() {
+    if (_isSyncingFromWidget) return;
     widget.onQuestionTextChanged?.call(_questionTextController.text);
+    _notifyDraftChanged();
   }
 
   @override
   void dispose() {
+    widget.draftController?.unregister(_buildDraftQuestion);
     _questionTextController.removeListener(_notifyQuestionTextChanged);
+    for (final c in _itemControllers) {
+      c.removeListener(_notifyDraftChanged);
+    }
+    _explanationController.removeListener(_notifyDraftChanged);
     _questionTextController.dispose();
     _optionAController.dispose();
     _optionBController.dispose();
@@ -96,10 +168,9 @@ class _SortingFormState extends State<SortingForm> {
     return null;
   }
 
-  void _save() {
-    if (!_formKey.currentState!.validate()) return;
-
-    final question = QuestionModel(
+  QuestionModel _buildDraftQuestion() {
+    return QuestionModel(
+      id: widget.question?.id,
       questionText: _questionTextController.text.trim(),
       optionA: _optionAController.text.trim(),
       optionB: _optionBController.text.trim(),
@@ -111,8 +182,12 @@ class _SortingFormState extends State<SortingForm> {
           : _explanationController.text.trim(),
       type: 'sorting',
     );
+  }
 
-    widget.onSave(question);
+  void _save() {
+    if (!_formKey.currentState!.validate()) return;
+
+    widget.onSave(_buildDraftQuestion());
   }
 
   @override

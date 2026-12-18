@@ -9,7 +9,8 @@ class SearchResult {
   final Set<int> matchingSeriesIds;
   final Set<int> matchingBookIds;
   final Set<int> matchingLevelIds;
-  final Set<int> matchingQuestionIndices; // encoded as levelId * 1000 + qi
+  final Set<int> matchingQuestionIndices; // legacy encoded levelId * 1000 + qi
+  final Set<(int, int)> matchingQuestionKeys; // collision-free (levelId, qi)
   final Set<int> visibleSeriesIds;
   final Set<int> visibleBookIds;
   final Set<int> visibleLevelIds;
@@ -19,10 +20,20 @@ class SearchResult {
     required this.matchingBookIds,
     required this.matchingLevelIds,
     required this.matchingQuestionIndices,
+    this.matchingQuestionKeys = const {},
     required this.visibleSeriesIds,
     required this.visibleBookIds,
     required this.visibleLevelIds,
   });
+
+  /// Returns true if question [questionIndex] inside [levelId] matched the query,
+  /// without colliding when a level has 1000 or more questions.
+  bool isQuestionMatch(int levelId, int questionIndex) {
+    if (matchingQuestionKeys.isNotEmpty) {
+      return matchingQuestionKeys.contains((levelId, questionIndex));
+    }
+    return matchingQuestionIndices.contains(levelId * 1000 + questionIndex);
+  }
 }
 
 /// Pure-function service for Turkish-normalized text search across content.
@@ -76,6 +87,7 @@ class SearchEngine {
     final matchingBookIds = <int>{};
     final matchingLevelIds = <int>{};
     final matchingQuestionIndices = <int>{};
+    final matchingQuestionKeys = <(int, int)>{};
     final visibleSeriesIds = <int>{};
     final visibleBookIds = <int>{};
     final visibleLevelIds = <int>{};
@@ -118,6 +130,7 @@ class SearchEngine {
           final question = level.questions[qi];
           if (normalize(question.questionText).contains(normalizedQuery)) {
             matchingQuestionIndices.add(level.id * 1000 + qi);
+            matchingQuestionKeys.add((level.id, qi));
             visibleLevelIds.add(level.id);
             if (parentBook != null) {
               visibleBookIds.add(parentBook.id);
@@ -138,6 +151,7 @@ class SearchEngine {
       matchingBookIds: matchingBookIds,
       matchingLevelIds: matchingLevelIds,
       matchingQuestionIndices: matchingQuestionIndices,
+      matchingQuestionKeys: matchingQuestionKeys,
       visibleSeriesIds: visibleSeriesIds,
       visibleBookIds: visibleBookIds,
       visibleLevelIds: visibleLevelIds,

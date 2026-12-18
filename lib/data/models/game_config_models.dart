@@ -174,6 +174,7 @@ class QuizGameConfig {
   const QuizGameConfig({
     required this.lives,
     required this.pointsPerCorrect,
+    this.questionTimeLimitSeconds = 30,
     required this.routingPriority,
     required this.speedDemonMaxSecondsPerQuestion,
     required this.speedDemonMinAccuracy,
@@ -185,6 +186,7 @@ class QuizGameConfig {
 
   final int lives;
   final int pointsPerCorrect;
+  final int questionTimeLimitSeconds;
   final List<String> routingPriority;
   final int speedDemonMaxSecondsPerQuestion;
   final double speedDemonMinAccuracy;
@@ -196,6 +198,7 @@ class QuizGameConfig {
   static const defaults = QuizGameConfig(
     lives: 3,
     pointsPerCorrect: 10,
+    questionTimeLimitSeconds: 30,
     routingPriority: [
       'speed_demon',
       'perfect',
@@ -215,6 +218,8 @@ class QuizGameConfig {
   Map<String, dynamic> toJson() => {
         'lives': lives,
         'points_per_correct': pointsPerCorrect,
+        if (questionTimeLimitSeconds != defaults.questionTimeLimitSeconds)
+          'question_time_limit_seconds': questionTimeLimitSeconds,
         'routing_priority': routingPriority,
         'speed_demon': {
           'max_seconds_per_question': speedDemonMaxSecondsPerQuestion,
@@ -238,6 +243,10 @@ class QuizGameConfig {
       lives: _asInt(json['lives'], defaults.lives),
       pointsPerCorrect:
           _asInt(json['points_per_correct'], defaults.pointsPerCorrect),
+      questionTimeLimitSeconds: _asInt(
+        json['question_time_limit_seconds'],
+        defaults.questionTimeLimitSeconds,
+      ),
       routingPriority: priority is List && priority.isNotEmpty
           ? priority.map((e) => e.toString()).toList()
           : defaults.routingPriority,
@@ -261,6 +270,7 @@ class QuizGameConfig {
   QuizGameConfig copyWith({
     int? lives,
     int? pointsPerCorrect,
+    int? questionTimeLimitSeconds,
     List<String>? routingPriority,
     int? speedDemonMaxSecondsPerQuestion,
     double? speedDemonMinAccuracy,
@@ -272,6 +282,8 @@ class QuizGameConfig {
     return QuizGameConfig(
       lives: lives ?? this.lives,
       pointsPerCorrect: pointsPerCorrect ?? this.pointsPerCorrect,
+      questionTimeLimitSeconds:
+          questionTimeLimitSeconds ?? this.questionTimeLimitSeconds,
       routingPriority: routingPriority ?? this.routingPriority,
       speedDemonMaxSecondsPerQuestion: speedDemonMaxSecondsPerQuestion ??
           this.speedDemonMaxSecondsPerQuestion,
@@ -288,6 +300,12 @@ class QuizGameConfig {
 class SpeedQuizGameConfig {
   const SpeedQuizGameConfig({
     required this.durationSeconds,
+    this.warningSeconds = 3,
+    this.wrongStreakLimit = 3,
+    this.baseScore = 10,
+    this.comboMultiplier = 2,
+    this.basePenalty = 5,
+    this.penaltyMultiplier = 2,
     required this.comboMinCombo,
     required this.comboMinAccuracy,
     required this.highScoreAny,
@@ -297,6 +315,12 @@ class SpeedQuizGameConfig {
   });
 
   final int durationSeconds;
+  final int warningSeconds;
+  final int wrongStreakLimit;
+  final int baseScore;
+  final int comboMultiplier;
+  final int basePenalty;
+  final int penaltyMultiplier;
   final int comboMinCombo;
   final double comboMinAccuracy;
   final List<ScoreClause> highScoreAny;
@@ -306,6 +330,12 @@ class SpeedQuizGameConfig {
 
   static const defaults = SpeedQuizGameConfig(
     durationSeconds: 60,
+    warningSeconds: 3,
+    wrongStreakLimit: 3,
+    baseScore: 10,
+    comboMultiplier: 2,
+    basePenalty: 5,
+    penaltyMultiplier: 2,
     comboMinCombo: 10,
     comboMinAccuracy: 0.8,
     highScoreAny: [
@@ -319,6 +349,16 @@ class SpeedQuizGameConfig {
 
   Map<String, dynamic> toJson() => {
         'duration_seconds': durationSeconds,
+        if (warningSeconds != defaults.warningSeconds)
+          'warning_seconds': warningSeconds,
+        if (wrongStreakLimit != defaults.wrongStreakLimit)
+          'wrong_streak_limit': wrongStreakLimit,
+        if (baseScore != defaults.baseScore) 'base_score': baseScore,
+        if (comboMultiplier != defaults.comboMultiplier)
+          'combo_multiplier': comboMultiplier,
+        if (basePenalty != defaults.basePenalty) 'base_penalty': basePenalty,
+        if (penaltyMultiplier != defaults.penaltyMultiplier)
+          'penalty_multiplier': penaltyMultiplier,
         'combo_master': {
           'min_combo': comboMinCombo,
           'min_accuracy': comboMinAccuracy,
@@ -351,6 +391,15 @@ class SpeedQuizGameConfig {
     return SpeedQuizGameConfig(
       durationSeconds:
           _asInt(json['duration_seconds'], defaults.durationSeconds),
+      warningSeconds: _asInt(json['warning_seconds'], defaults.warningSeconds),
+      wrongStreakLimit:
+          _asInt(json['wrong_streak_limit'], defaults.wrongStreakLimit),
+      baseScore: _asInt(json['base_score'], defaults.baseScore),
+      comboMultiplier:
+          _asInt(json['combo_multiplier'], defaults.comboMultiplier),
+      basePenalty: _asInt(json['base_penalty'], defaults.basePenalty),
+      penaltyMultiplier:
+          _asInt(json['penalty_multiplier'], defaults.penaltyMultiplier),
       comboMinCombo: _asInt(combo['min_combo'], defaults.comboMinCombo),
       comboMinAccuracy:
           _asDouble(combo['min_accuracy'], defaults.comboMinAccuracy),
@@ -370,6 +419,12 @@ class SpeedQuizGameConfig {
 
   SpeedQuizGameConfig copyWith({
     int? durationSeconds,
+    int? warningSeconds,
+    int? wrongStreakLimit,
+    int? baseScore,
+    int? comboMultiplier,
+    int? basePenalty,
+    int? penaltyMultiplier,
     int? comboMinCombo,
     double? comboMinAccuracy,
     List<ScoreClause>? highScoreAny,
@@ -379,6 +434,12 @@ class SpeedQuizGameConfig {
   }) {
     return SpeedQuizGameConfig(
       durationSeconds: durationSeconds ?? this.durationSeconds,
+      warningSeconds: warningSeconds ?? this.warningSeconds,
+      wrongStreakLimit: wrongStreakLimit ?? this.wrongStreakLimit,
+      baseScore: baseScore ?? this.baseScore,
+      comboMultiplier: comboMultiplier ?? this.comboMultiplier,
+      basePenalty: basePenalty ?? this.basePenalty,
+      penaltyMultiplier: penaltyMultiplier ?? this.penaltyMultiplier,
       comboMinCombo: comboMinCombo ?? this.comboMinCombo,
       comboMinAccuracy: comboMinAccuracy ?? this.comboMinAccuracy,
       highScoreAny: highScoreAny ?? this.highScoreAny,
@@ -386,6 +447,52 @@ class SpeedQuizGameConfig {
       timeExpiredMaxAccuracy:
           timeExpiredMaxAccuracy ?? this.timeExpiredMaxAccuracy,
       moderateMinAccuracy: moderateMinAccuracy ?? this.moderateMinAccuracy,
+    );
+  }
+}
+
+class AudioGameConfig {
+  const AudioGameConfig({
+    this.correct = 'correct.mp3',
+    this.wrong = 'wrong.mp3',
+    this.win = 'win.mp3',
+  });
+
+  final String correct;
+  final String wrong;
+  final String win;
+
+  static const defaults = AudioGameConfig();
+
+  bool get isDefault =>
+      correct == defaults.correct &&
+      wrong == defaults.wrong &&
+      win == defaults.win;
+
+  Map<String, dynamic> toJson() => {
+        'correct': correct,
+        'wrong': wrong,
+        'win': win,
+      };
+
+  static AudioGameConfig fromJson(Map<String, dynamic>? json) {
+    if (json == null) return defaults;
+    return AudioGameConfig(
+      correct: _asString(json['correct'], defaults.correct),
+      wrong: _asString(json['wrong'], defaults.wrong),
+      win: _asString(json['win'], defaults.win),
+    );
+  }
+
+  AudioGameConfig copyWith({
+    String? correct,
+    String? wrong,
+    String? win,
+  }) {
+    return AudioGameConfig(
+      correct: correct ?? this.correct,
+      wrong: wrong ?? this.wrong,
+      win: win ?? this.win,
     );
   }
 }
@@ -617,6 +724,7 @@ class GameConfigState {
     required this.timeSlots,
     required this.lottie,
     required this.copy,
+    this.audio = AudioGameConfig.defaults,
   });
 
   final QuizGameConfig quiz;
@@ -627,6 +735,7 @@ class GameConfigState {
   final List<TimeSlotConfig> timeSlots;
   final LottieGameConfig lottie;
   final CopyGameConfig copy;
+  final AudioGameConfig audio;
 
   static const defaults = GameConfigState(
     quiz: QuizGameConfig.defaults,
@@ -686,6 +795,7 @@ class GameConfigState {
     ],
     lottie: LottieGameConfig.defaults,
     copy: CopyGameConfig.defaults,
+    audio: AudioGameConfig.defaults,
   );
 
   Map<String, dynamic> toJson() => {
@@ -697,6 +807,7 @@ class GameConfigState {
         'time_slots': timeSlots.map((s) => s.toJson()).toList(),
         'lottie': lottie.toJson(),
         'copy': copy.toJson(),
+        if (!audio.isDefault) 'audio': audio.toJson(),
       };
 
   static GameConfigState fromJson(Map<String, dynamic> json) {
@@ -733,6 +844,7 @@ class GameConfigState {
       timeSlots: slots.isNotEmpty ? slots : defaults.timeSlots,
       lottie: LottieGameConfig.fromJson(json['lottie'] as Map<String, dynamic>?),
       copy: CopyGameConfig.fromJson(json['copy'] as Map<String, dynamic>?),
+      audio: AudioGameConfig.fromJson(json['audio'] as Map<String, dynamic>?),
     );
   }
 
@@ -745,6 +857,7 @@ class GameConfigState {
     List<TimeSlotConfig>? timeSlots,
     LottieGameConfig? lottie,
     CopyGameConfig? copy,
+    AudioGameConfig? audio,
   }) {
     return GameConfigState(
       quiz: quiz ?? this.quiz,
@@ -755,6 +868,7 @@ class GameConfigState {
       timeSlots: timeSlots ?? this.timeSlots,
       lottie: lottie ?? this.lottie,
       copy: copy ?? this.copy,
+      audio: audio ?? this.audio,
     );
   }
 }

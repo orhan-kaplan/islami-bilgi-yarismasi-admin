@@ -36,6 +36,9 @@ List<String> validateGameConfigData(GameConfigState state) {
   if (!_isPositiveInt(quiz.pointsPerCorrect)) {
     errors.add('quiz.points_per_correct must be a positive integer');
   }
+  if (!_isPositiveInt(quiz.questionTimeLimitSeconds)) {
+    errors.add('quiz.question_time_limit_seconds must be a positive integer');
+  }
   if (!_isPositiveInt(quiz.speedDemonMaxSecondsPerQuestion)) {
     errors.add('quiz.speed_demon.max_seconds_per_question must be a positive integer');
   }
@@ -71,6 +74,24 @@ List<String> validateGameConfigData(GameConfigState state) {
   final speed = state.speedQuiz;
   if (!_isPositiveInt(speed.durationSeconds)) {
     errors.add('speed_quiz.duration_seconds must be a positive integer');
+  }
+  if (!_isPositiveInt(speed.warningSeconds)) {
+    errors.add('speed_quiz.warning_seconds must be a positive integer');
+  }
+  if (!_isPositiveInt(speed.wrongStreakLimit)) {
+    errors.add('speed_quiz.wrong_streak_limit must be a positive integer');
+  }
+  if (!_isPositiveInt(speed.baseScore)) {
+    errors.add('speed_quiz.base_score must be a positive integer');
+  }
+  if (speed.comboMultiplier < 0) {
+    errors.add('speed_quiz.combo_multiplier must be >= 0');
+  }
+  if (speed.basePenalty < 0) {
+    errors.add('speed_quiz.base_penalty must be >= 0');
+  }
+  if (speed.penaltyMultiplier < 0) {
+    errors.add('speed_quiz.penalty_multiplier must be >= 0');
   }
   if (!_isPositiveInt(speed.comboMinCombo)) {
     errors.add('speed_quiz.combo_master.min_combo must be a positive integer');
@@ -188,6 +209,35 @@ List<String> validateGameConfigData(GameConfigState state) {
   checkCopy('default_name', state.copy.defaultName);
   checkCopy('onboarding_empty_name_hint', state.copy.onboardingEmptyNameHint);
   checkCopy('onboarding_start_button', state.copy.onboardingStartButton);
+
+  bool isValidAudioShortPath(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('/') ||
+        trimmed.startsWith('assets/') ||
+        trimmed.startsWith('audio/') ||
+        trimmed.contains('..') ||
+        trimmed.contains('\\')) {
+      return false;
+    }
+    final lower = trimmed.toLowerCase();
+    return lower.endsWith('.mp3') ||
+        lower.endsWith('.wav') ||
+        lower.endsWith('.m4a') ||
+        lower.endsWith('.ogg');
+  }
+
+  void checkAudio(String field, String value) {
+    if (!isValidAudioShortPath(value)) {
+      errors.add(
+        'audio.$field "$value" must be a valid short audio filename (.mp3/.wav/.m4a/.ogg)',
+      );
+    }
+  }
+
+  checkAudio('correct', state.audio.correct);
+  checkAudio('wrong', state.audio.wrong);
+  checkAudio('win', state.audio.win);
 
   return errors;
 }

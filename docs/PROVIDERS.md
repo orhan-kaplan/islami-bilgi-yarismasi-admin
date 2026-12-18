@@ -104,7 +104,7 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 | Auto-ID | `nextLevelId` → `int` | Şimdiye kadar verilmiş en yüksek level ID + 1 |
 | Auto-ID | `nextQuestionId` → `int` | Şimdiye kadar verilmiş en yüksek soru ID + 1 |
 
-`state` setter'ı override edilmiştir: her atamada `idCounters`, önceki sayaçların ve yeni içerikteki ID'lerin maksimumuna çekilir. Sayaçlar yalnızca artar — silinen ya da undo ile geri alınan bir öğenin ID'si bir daha verilmez (ID tekrar verilirse mobil uygulama eski öğenin ilerlemesini/öğrendiklerini yenisine bağlardı). Sayaç değişince `getChangedFiles` `data/id_counters.json`'ı da kaydedilecekler arasına koyar.
+`state` setter'ı override edilmiştir: her atamada `idCounters`, önceki sayaçların altına asla düşmeyecek biçimde korunur; `importContent` ve `add*`/`update*` işlemleri yeni ID'leri artımlı (`O(1)`) olarak sayaca işler (ilgisiz metin düzenlemelerinde tüm soru ağacı taranmaz). Sayaçlar yalnızca artar — silinen ya da undo ile geri alınan bir öğenin ID'si bir daha verilmez (ID tekrar verilirse mobil uygulama eski öğenin ilerlemesini/öğrendiklerini yenisine bağlardı). Sayaç değişince `getChangedFiles` `data/id_counters.json`'ı da kaydedilecekler arasına koyar.
 
 ---
 
@@ -344,7 +344,7 @@ if (restored != null) {
 - **Tip**: `StateNotifierProvider<AutoSaveController, SaveStatus>`
 - **Dosya**: `auto_save_providers.dart`
 - **Bağımlılık**: `autoLoadCompleteProvider`, `isServerConnectedProvider`, `contentStateProvider`, `assetServerClientProvider`, `savedBaselineProvider`, `validationResultsProvider`
-- **Açıklama**: ContentState değişikliklerini dinler, per-file 2s debounce ile server'a kaydeder. Status: `idle`, `saving`, `saved`, `error`. `AdminApp` tarafından eager `watch` edilir; aksi halde notifier oluşmaz ve kayıt yapılmaz. Başarılı PUT sonrası `savedBaselineProvider` yalnızca ilgili dosya dilimiyle güncellenir. Dinlemeye başladığı anda baseline'dan zaten farklı olan dosyaları da kuyruğa alır — bunlar hiçbir değişiklik olayı üretmez (ör. yüklemede `importContent`'in numaraladığı soru ID'leri). `feedbackAutoSaveProvider` ve `gameConfigAutoSaveProvider` aynı şekilde `AdminApp`'te eager initialize edilir.
+- **Açıklama**: ContentState değişikliklerini dinler, per-file 2s debounce ile server'a kaydeder. Ayrıca `validationResultsProvider`'ı dinleyerek daha önce çapraz dosya validasyon hatası yüzünden bloklanmış (`_blockedFiles`) bir dosyanın hatası başka bir dosyadaki düzenlemeyle giderildiğinde otomatik olarak yeniden kuyruğa alır. Status: `idle`, `saving`, `saved`, `error`. `AdminApp` tarafından eager `watch` edilir; aksi halde notifier oluşmaz ve kayıt yapılmaz. Başarılı PUT sonrası `savedBaselineProvider` yalnızca ilgili dosya dilimiyle güncellenir. Dinlemeye başladığı anda baseline'dan zaten farklı olan dosyaları da kuyruğa alır — bunlar hiçbir değişiklik olayı üretmez (ör. yüklemede `importContent`'in numaraladığı soru ID'leri). `feedbackAutoSaveProvider` ve `gameConfigAutoSaveProvider` da sürüm takibi (`_changeVersion`/`_savedVersion`) ve sıralı `_inFlightSave` kuyruğuyla çalışır; uçuş halindeki bir PUT sırasında gelen yeni düzenlemeleri düşürmez ve `AdminApp`'te eager initialize edilir.
 
 ### `gameConfigProvider` / `gameConfigLoadProvider` / `gameConfigAutoSaveProvider`
 - **Dosya**: `game_config_providers.dart`, `game_config_auto_save_providers.dart`
@@ -379,8 +379,8 @@ if (restored != null) {
 ### `missingAssetValidationProvider`
 - **Tip**: `FutureProvider<List<ValidationIssue>>`
 - **Dosya**: `validation_providers.dart`
-- **Bağımlılık**: `isServerConnectedProvider`, `contentStateProvider`, `assetServerClientProvider`
-- **Açıklama**: Server bağlıyken, referans edilen asset dosyalarının varlığını kontrol eder. Eksik dosyalar için warning-level issue üretir.
+- **Bağımlılık**: `isServerConnectedProvider`, `contentStateProvider` (`select`), `feedbackContentProvider` (`select`), `assetServerClientProvider`
+- **Açıklama**: Server bağlıyken, `books.json`, `content/*.json`, `rewards.json` ve `feedback.json` (`titles[].profile_image`) içindeki tüm görsel referanslarının varlığını paralel dizin listeleme ile kontrol eder. Yalnızca asset yolu imzalarını `select` ile izlediği için soru/hadis metni düzenlemelerinde gereksiz HTTP isteği atmaz ve eksik dosyayı referans eden **her** kaynak dosya için ayrı warning üretir.
 
 ### `allValidationResultsProvider`
 - **Tip**: `Provider<List<ValidationIssue>>`
@@ -431,11 +431,16 @@ if (restored != null) {
 - **Dosya**: `auto_load_providers.dart`
 - **Açıklama**: Auto-load durumunu (`idle`/`loading`/`loaded`/`failed`) notifier'a dokunmadan okumak için kolaylık provider'ı
 
+### `formDraftDirtyProvider`
+- **Tip**: `StateProvider<bool>`
+- **Dosya**: `auto_save_providers.dart`
+- **Açıklama**: Content Explorer'da açık olan düzenleme formunda henüz Save'e basılmamış taslak değişiklik olup olmadığını izler.
+
 ### `hasUnsavedWorkProvider`
 - **Tip**: `Provider<bool>`
 - **Dosya**: `auto_save_providers.dart`
-- **Bağımlılık**: `isDirtyProvider`, `hasSaveErrorProvider`, `savedBaselineProvider`, `contentStateProvider`, üç auto-save controller'ın `hasPendingChange`/`hasPendingSaves`'i
-- **Açıklama**: Kaybedilmemesi gereken herhangi bir iş var mı — sayfadan ayrılma uyarısı (`beforeunload`) ve reconnect dialogu bunu kullanır. `isDirtyProvider` yalnızca içerik state'ini baseline'a karşı kıyaslar; feedback/game-config'teki bekleyen yazımlar ve hiç baseline almamış (ZIP/local) bir oturum bu olmadan görünmez kalırdı.
+- **Bağımlılık**: `formDraftDirtyProvider`, `isDirtyProvider`, `hasSaveErrorProvider`, `savedBaselineProvider`, `contentStateProvider`, üç auto-save controller'ın `hasPendingChange`/`hasPendingSaves`'i
+- **Açıklama**: Kaybedilmemesi gereken herhangi bir iş var mı — sayfadan ayrılma uyarısı (`beforeunload`) ve reconnect dialogu bunu kullanır. `isDirtyProvider` yalnızca içerik state'ini baseline'a karşı kıyaslar; form taslakları (`formDraftDirtyProvider`), feedback/game-config'teki bekleyen yazımlar ve hiç baseline almamış (ZIP/local) bir oturum bu olmadan görünmez kalırdı.
 
 ### `hasUnsyncedLocalSessionProvider`
 - **Tip**: `Provider<bool>`

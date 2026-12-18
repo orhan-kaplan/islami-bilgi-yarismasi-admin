@@ -683,8 +683,7 @@ class _LevelTile extends StatelessWidget {
     // Auto-expand when search is active AND this level has matching questions
     final hasMatchingQuestions = searchResult != null &&
         level.questions.asMap().entries.any(
-              (e) => searchResult!.matchingQuestionIndices
-                  .contains(level.id * 1000 + e.key),
+              (e) => searchResult!.isQuestionMatch(level.id, e.key),
             );
     final shouldExpand = searchResult != null && hasMatchingQuestions;
 
@@ -738,8 +737,7 @@ class _LevelTile extends StatelessWidget {
           final question = level.questions[qi];
 
           final isQuestionMatching = searchResult != null &&
-              searchResult!.matchingQuestionIndices
-                  .contains(level.id * 1000 + qi);
+              searchResult!.isQuestionMatch(level.id, qi);
 
           // When search is active, only show matching questions
           if (searchResult != null && !isQuestionMatching) {

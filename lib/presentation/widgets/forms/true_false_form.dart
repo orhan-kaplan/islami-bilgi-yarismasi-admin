@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/validation_rules.dart';
 import '../../../data/models/question_model.dart';
+import 'question_draft_controller.dart';
 
 /// Form for creating/editing a true/false question.
 ///
@@ -13,6 +14,8 @@ class TrueFalseForm extends StatefulWidget {
     this.question,
     required this.onSave,
     this.onQuestionTextChanged,
+    this.draftController,
+    this.onDirtyChanged,
   });
 
   /// The question to edit, or null to create a new one.
@@ -24,6 +27,9 @@ class TrueFalseForm extends StatefulWidget {
   /// Callback when the question text field changes (for duplicate detection).
   final ValueChanged<String>? onQuestionTextChanged;
 
+  final QuestionDraftController? draftController;
+  final ValueChanged<bool>? onDirtyChanged;
+
   @override
   State<TrueFalseForm> createState() => _TrueFalseFormState();
 }
@@ -34,6 +40,8 @@ class _TrueFalseFormState extends State<TrueFalseForm> {
   late final TextEditingController _questionTextController;
   late final TextEditingController _explanationController;
   late String _correctOption;
+  bool _isSyncingFromWidget = false;
+  int _externalSyncRevision = 0;
 
   @override
   void initState() {
@@ -41,28 +49,76 @@ class _TrueFalseFormState extends State<TrueFalseForm> {
     final q = widget.question;
     _questionTextController = TextEditingController(text: q?.questionText ?? '');
     _explanationController = TextEditingController(text: q?.explanation ?? '');
-    // For true/false, correct_option is either A (Doğru) or B (Yanlış)
     _correctOption = (q?.correctOption == 'B') ? 'B' : 'A';
 
     _questionTextController.addListener(_notifyQuestionTextChanged);
+    _explanationController.addListener(_notifyDraftChanged);
+    widget.draftController?.register(_buildDraftQuestion);
+  }
+
+  @override
+  void didUpdateWidget(covariant TrueFalseForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.draftController != widget.draftController) {
+      oldWidget.draftController?.unregister(_buildDraftQuestion);
+      widget.draftController?.register(_buildDraftQuestion);
+    }
+    final next = widget.question;
+    if (next != null && next != oldWidget.question) {
+      _isSyncingFromWidget = true;
+      if (_questionTextController.text != next.questionText) {
+        _questionTextController.text = next.questionText;
+      }
+      final nextExp = next.explanation ?? '';
+      if (_explanationController.text != nextExp) {
+        _explanationController.text = nextExp;
+      }
+      final nextOpt = (next.correctOption == 'B') ? 'B' : 'A';
+      if (_correctOption != nextOpt) {
+        _correctOption = nextOpt;
+        _externalSyncRevision++;
+      }
+      _isSyncingFromWidget = false;
+    }
+  }
+
+  bool _computeIsDirty() {
+    final q = widget.question;
+    if (q == null) {
+      return _questionTextController.text.isNotEmpty ||
+          _explanationController.text.isNotEmpty ||
+          _correctOption != 'A';
+    }
+    final qOpt = (q.correctOption == 'B') ? 'B' : 'A';
+    return _questionTextController.text != q.questionText ||
+        _explanationController.text != (q.explanation ?? '') ||
+        _correctOption != qOpt;
+  }
+
+  void _notifyDraftChanged() {
+    if (_isSyncingFromWidget) return;
+    widget.onDirtyChanged?.call(_computeIsDirty());
   }
 
   void _notifyQuestionTextChanged() {
+    if (_isSyncingFromWidget) return;
     widget.onQuestionTextChanged?.call(_questionTextController.text);
+    _notifyDraftChanged();
   }
 
   @override
   void dispose() {
+    widget.draftController?.unregister(_buildDraftQuestion);
     _questionTextController.removeListener(_notifyQuestionTextChanged);
+    _explanationController.removeListener(_notifyDraftChanged);
     _questionTextController.dispose();
     _explanationController.dispose();
     super.dispose();
   }
 
-  void _save() {
-    if (!_formKey.currentState!.validate()) return;
-
-    final question = QuestionModel(
+  QuestionModel _buildDraftQuestion() {
+    return QuestionModel(
+      id: widget.question?.id,
       questionText: _questionTextController.text.trim(),
       optionA: ValidationRules.trueFalseOptionA,
       optionB: ValidationRules.trueFalseOptionB,
@@ -74,8 +130,12 @@ class _TrueFalseFormState extends State<TrueFalseForm> {
           : _explanationController.text.trim(),
       type: 'true_false',
     );
+  }
 
-    widget.onSave(question);
+  void _save() {
+    if (!_formKey.currentState!.validate()) return;
+
+    widget.onSave(_buildDraftQuestion());
   }
 
   @override
@@ -121,6 +181,7 @@ class _TrueFalseFormState extends State<TrueFalseForm> {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
+            key: ValueKey('tf_correct_$_externalSyncRevision'),
             initialValue: _correctOption,
             decoration: const InputDecoration(
               labelText: 'Correct Answer *',
@@ -130,7 +191,10 @@ class _TrueFalseFormState extends State<TrueFalseForm> {
               DropdownMenuItem(value: 'B', child: Text('B - Yanlış')),
             ],
             onChanged: (value) {
-              if (value != null) setState(() => _correctOption = value);
+              if (value != null) {
+                setState(() => _correctOption = value);
+                _notifyDraftChanged();
+              }
             },
             validator: (value) {
               if (value == null || !['A', 'B'].contains(value)) {

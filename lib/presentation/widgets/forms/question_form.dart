@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/question_model.dart';
+import '../../providers/auto_save_providers.dart';
 import '../../providers/duplicate_check_provider.dart';
 import '../preview/question_preview_dialog.dart';
 import '../shared/confirm_dialog.dart';
 import 'matching_form.dart';
 import 'multiple_choice_form.dart';
+import 'question_draft_controller.dart';
 import 'sorting_form.dart';
 import 'true_false_form.dart';
 
@@ -51,6 +53,9 @@ class QuestionForm extends ConsumerStatefulWidget {
 class _QuestionFormState extends ConsumerState<QuestionForm> {
   late String _selectedType;
   String _currentQuestionText = '';
+  final QuestionDraftController _draftController = QuestionDraftController();
+  bool _subFormDirty = false;
+  int _externalSyncRevision = 0;
 
   static const _typeLabels = {
     'multiple_choice': 'Multiple Choice',
@@ -66,13 +71,42 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
     _currentQuestionText = widget.question?.questionText ?? '';
   }
 
+  @override
+  void didUpdateWidget(covariant QuestionForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.question;
+    if (next != null && next != oldWidget.question) {
+      if (_selectedType != next.type) {
+        _selectedType = next.type;
+        _externalSyncRevision++;
+      }
+      _currentQuestionText = next.questionText;
+      _subFormDirty = false;
+    }
+  }
+
+  void _updateFormDirtyFlag() {
+    if (!mounted) return;
+    final typeChanged =
+        widget.question != null && _selectedType != widget.question!.type;
+    final dirty = _subFormDirty || typeChanged;
+    if (ref.read(formDraftDirtyProvider) != dirty) {
+      ref.read(formDraftDirtyProvider.notifier).state = dirty;
+    }
+  }
+
+  void _onSubFormDirtyChanged(bool isDirty) {
+    _subFormDirty = isDirty;
+    _updateFormDirtyFlag();
+  }
+
   void _onQuestionTextChanged(String text) {
     if (text != _currentQuestionText) {
       setState(() => _currentQuestionText = text);
     }
   }
 
-  /// Tip değişimi alt formu sıfırlıyor: yazılmış içerik uyarısız gidiyordu.
+  /// Switching the question type resets the sub-form; ask before discarding text.
   Future<void> _changeType(String value) async {
     if (_currentQuestionText.trim().isNotEmpty) {
       final confirmed = await ConfirmDialog.show(
@@ -87,9 +121,11 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
 
     setState(() {
       _selectedType = value;
+      _subFormDirty = false;
       _currentQuestionText =
           (widget.question?.type == value) ? widget.question!.questionText : '';
     });
+    _updateFormDirtyFlag();
   }
 
   Future<void> _delete() async {
@@ -127,10 +163,14 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
                 IconButton(
                   icon: const Icon(Icons.visibility_outlined),
                   tooltip: 'Preview',
-                  onPressed: () => showQuestionPreviewDialog(
-                    context,
-                    question: widget.question!,
-                  ),
+                  onPressed: () {
+                    final previewQuestion =
+                        _draftController.buildDraft() ?? widget.question!;
+                    showQuestionPreviewDialog(
+                      context,
+                      question: previewQuestion,
+                    );
+                  },
                 ),
               if (widget.question != null && widget.onDelete != null)
                 IconButton(
@@ -143,6 +183,7 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
+            key: ValueKey('question_type_$_externalSyncRevision'),
             initialValue: _selectedType,
             decoration: const InputDecoration(
               labelText: 'Question Type',
@@ -185,30 +226,40 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
           question: questionForForm,
           onSave: widget.onSave,
           onQuestionTextChanged: _onQuestionTextChanged,
+          draftController: _draftController,
+          onDirtyChanged: _onSubFormDirtyChanged,
         ),
       'true_false' => TrueFalseForm(
           key: ValueKey('tf_$_selectedType'),
           question: questionForForm,
           onSave: widget.onSave,
           onQuestionTextChanged: _onQuestionTextChanged,
+          draftController: _draftController,
+          onDirtyChanged: _onSubFormDirtyChanged,
         ),
       'matching' => MatchingForm(
           key: ValueKey('match_$_selectedType'),
           question: questionForForm,
           onSave: widget.onSave,
           onQuestionTextChanged: _onQuestionTextChanged,
+          draftController: _draftController,
+          onDirtyChanged: _onSubFormDirtyChanged,
         ),
       'sorting' => SortingForm(
           key: ValueKey('sort_$_selectedType'),
           question: questionForForm,
           onSave: widget.onSave,
           onQuestionTextChanged: _onQuestionTextChanged,
+          draftController: _draftController,
+          onDirtyChanged: _onSubFormDirtyChanged,
         ),
       _ => MultipleChoiceForm(
           key: ValueKey('default_$_selectedType'),
           question: questionForForm,
           onSave: widget.onSave,
           onQuestionTextChanged: _onQuestionTextChanged,
+          draftController: _draftController,
+          onDirtyChanged: _onSubFormDirtyChanged,
         ),
     };
   }

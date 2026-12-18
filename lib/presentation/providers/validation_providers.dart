@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/content_state.dart';
+import '../../data/models/feedback_models.dart';
 import '../../data/services/asset_path_utils.dart';
 import '../../data/services/asset_server_client.dart';
 import '../../data/services/asset_reference_detector.dart';
@@ -10,7 +11,54 @@ import '../../data/services/content_validator.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
 import 'content_providers.dart';
+import 'feedback_content_providers.dart';
 import 'game_config_providers.dart';
+
+/// Builds a value-comparable signature of `(sourceFile, jsonPath, appPath)`
+/// entries from [ContentState] so text-only edits in questions, hadiths, or
+/// titles do not re-trigger directory listing HTTP requests.
+String _contentAssetSignature(ContentState state) {
+  final entries = <String>{};
+  for (final book in state.books) {
+    if (book.assetImage.isNotEmpty) {
+      final appPath = AssetReferenceDetector.normalizeToAppPath(book.assetImage);
+      entries.add('books.json\tasset_image\t$appPath');
+    }
+  }
+  for (final fileEntry in state.contentFiles.entries) {
+    for (final level in fileEntry.value) {
+      final img = level.assetImage;
+      if (img != null && img.isNotEmpty) {
+        final appPath = AssetReferenceDetector.normalizeToAppPath(img);
+        entries.add('content/${fileEntry.key}\tasset_image\t$appPath');
+      }
+    }
+  }
+  for (final reward in state.rewards) {
+    if (reward.assetImage.isNotEmpty) {
+      final appPath =
+          AssetReferenceDetector.normalizeToAppPath(reward.assetImage);
+      entries.add('rewards.json\tasset_image\t$appPath');
+    }
+  }
+  final sorted = entries.toList()..sort();
+  return sorted.join('\n');
+}
+
+/// Value-comparable signature of `(sourceFile, jsonPath, appPath)` entries
+/// from [FeedbackContentState.titles].
+String _feedbackAssetSignature(FeedbackContentState feedback) {
+  final entries = <String>{};
+  for (final title in feedback.titles) {
+    if (title.profileImage.isNotEmpty) {
+      final appPath =
+          AssetReferenceDetector.normalizeToAppPath(title.profileImage);
+      entries.add('feedback.json\tprofile_image\t$appPath');
+    }
+  }
+  final sorted = entries.toList()..sort();
+  return sorted.join('\n');
+}
 
 /// Derived provider that runs all validation checks on the current content state.
 /// Returns the full list of issues (both errors and warnings).
@@ -37,58 +85,74 @@ final missingAssetValidationProvider =
   final isConnected = ref.watch(isServerConnectedProvider);
   if (!isConnected) return [];
 
-  final state = ref.watch(contentStateProvider);
+  // Watch value-equal String signatures so text edits without asset path changes
+  // never trigger HTTP directory listings.
+  final contentSig =
+      ref.watch(contentStateProvider.select(_contentAssetSignature));
+  final feedbackSig =
+      ref.watch(feedbackContentProvider.select(_feedbackAssetSignature));
+
+  final rawLines = <String>[
+    if (contentSig.isNotEmpty) ...contentSig.split('\n'),
+    if (feedbackSig.isNotEmpty) ...feedbackSig.split('\n'),
+  ];
+  if (rawLines.isEmpty) return [];
+
+  final references = <({String sourceFile, String jsonPath, String appPath})>[];
+  final referencedPaths = <String>{};
+  for (final line in rawLines) {
+    final parts = line.split('\t');
+    if (parts.length == 3) {
+      references.add((
+        sourceFile: parts[0],
+        jsonPath: parts[1],
+        appPath: parts[2],
+      ));
+      referencedPaths.add(parts[2]);
+    }
+  }
+
   final client = ref.read(assetServerClientProvider);
 
-  // Get all referenced asset paths from content
-  final referencedPaths = AssetReferenceDetector.getAllReferencedPaths(state);
-  if (referencedPaths.isEmpty) return [];
-
-  // Determine which directories need to be listed.
-  // Convert App_Paths to API_Paths and extract unique parent directories.
+  // Determine unique parent API directories to list.
   final directoriesToList = <String>{};
   for (final appPath in referencedPaths) {
-    final apiPath = AssetPathUtils.appPathToApiPath(appPath);
-    final lastSlash = apiPath.lastIndexOf('/');
-    if (lastSlash > 0) {
-      directoriesToList.add(apiPath.substring(0, lastSlash));
+    final dir = _parentDirectory(appPath);
+    if (dir != null) {
+      directoriesToList.add(dir);
     }
   }
 
-  // Build existence index by listing each directory once
+  // List all referenced directories in parallel.
   final existingFiles = <String>{};
-  // Directories we could not read at all. A 404 means the directory is gone,
-  // so everything inside it really is missing; any other failure only means
-  // "could not check" and must not be reported as a missing asset — it would
-  // turn one transient server error into a warning per reference and sink the
-  // health score.
   final uncheckedDirectories = <String>{};
-  for (final dir in directoriesToList) {
-    try {
-      final entries = await client.listDirectory(dir);
-      for (final entry in entries) {
-        // entry.path is in API_Path format
-        existingFiles.add(AssetPathUtils.apiPathToAppPath(entry.path));
+  await Future.wait(
+    directoriesToList.map((dir) async {
+      try {
+        final entries = await client.listDirectory(dir);
+        for (final entry in entries) {
+          existingFiles.add(AssetPathUtils.apiPathToAppPath(entry.path));
+        }
+      } on AssetServerException catch (e) {
+        if (e.statusCode != 404) uncheckedDirectories.add(dir);
+      } catch (_) {
+        uncheckedDirectories.add(dir);
       }
-    } on AssetServerException catch (e) {
-      if (e.statusCode != 404) uncheckedDirectories.add(dir);
-    } catch (_) {
-      uncheckedDirectories.add(dir);
-    }
-  }
+    }),
+  );
 
-  // Compare referenced paths against existing files
+  // Emit a warning for EVERY source file referencing a missing asset.
   final issues = <ValidationIssue>[];
-  for (final appPath in referencedPaths) {
-    if (uncheckedDirectories.contains(_parentDirectory(appPath))) continue;
-    if (!existingFiles.contains(appPath)) {
-      // Determine source file for this reference
-      final sourceFile = _findSourceFileForAsset(state, appPath);
+  for (final refEntry in references) {
+    if (uncheckedDirectories.contains(_parentDirectory(refEntry.appPath))) {
+      continue;
+    }
+    if (!existingFiles.contains(refEntry.appPath)) {
       issues.add(ValidationIssue(
         severity: ValidationSeverity.warning,
-        sourceFile: sourceFile,
-        jsonPath: 'asset_image',
-        message: 'Asset not found: $appPath',
+        sourceFile: refEntry.sourceFile,
+        jsonPath: refEntry.jsonPath,
+        message: 'Asset not found: ${refEntry.appPath}',
       ));
     }
   }
@@ -102,35 +166,6 @@ String? _parentDirectory(String appPath) {
   final apiPath = AssetPathUtils.appPathToApiPath(appPath);
   final lastSlash = apiPath.lastIndexOf('/');
   return lastSlash > 0 ? apiPath.substring(0, lastSlash) : null;
-}
-
-/// Finds the source file that references the given asset path.
-String _findSourceFileForAsset(
-    ContentState state, String assetPath) {
-  // Check books
-  for (final book in state.books) {
-    if (book.assetImage == assetPath) {
-      return 'books.json';
-    }
-  }
-
-  // Check levels
-  for (final entry in state.contentFiles.entries) {
-    for (final level in entry.value) {
-      if (level.assetImage == assetPath) {
-        return 'content/${entry.key}';
-      }
-    }
-  }
-
-  // Check rewards
-  for (final reward in state.rewards) {
-    if (reward.assetImage == assetPath) {
-      return 'rewards.json';
-    }
-  }
-
-  return 'unknown';
 }
 
 /// Combined provider that merges synchronous validation results with

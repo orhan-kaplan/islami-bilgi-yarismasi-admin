@@ -51,7 +51,7 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir. Kural 11
 | ID | Kural Adı | Açıklama | sourceFile | jsonPath Örneği |
 |---|-----------|----------|------------|-----------------|
 | `11.2` | Empty explanation | Sorunun `explanation` alanı null veya boş string | `content/book_1.json` | `$.levels[0].questions[1].explanation` |
-| `11.3` | Missing asset file | `asset_image` (books/levels/rewards) sunucudaki dosya sisteminde bulunamıyor | ilgili dosya (`books.json`/`content/*.json`/`rewards.json`) | `$[0].asset_image` |
+| `11.3` | Missing asset file | `asset_image` (books/levels/rewards) veya `profile_image` (`feedback.json` titles) sunucudaki dosya sisteminde bulunamıyor | ilgili her kaynak dosya (`books.json`/`content/*.json`/`rewards.json`/`feedback.json`) | `asset_image` / `profile_image` |
 | `11.4` | Duplicate question_text | Whitespace normalize edildikten sonra (trim + collapse) aynı soru metni birden fazla yerde bulunuyor | `content/book_2.json` | `$.levels[1].questions[0].question_text` |
 | `11.5` | Level without questions | Level'ın hiç sorusu yok. Uygulamada "Soru bulunamadı." gösterir ve hiç tamamlanamaz: sonraki level'lar, sonraki kitap ve kitabın ödülü kilitli kalır. Yeni oluşturulan level soru eklenene kadar boş olduğu için hata değil uyarıdır | `content/book_1.json` | `$.levels[3].questions` |
 | `11.5` | Book without levels | Kitabın content dosyası boş. Kitap hiç tamamlanmış sayılmaz; serideki sonraki kitaplar kilitli kalır | `content/book_4.json` | `$.levels` |
@@ -66,12 +66,12 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir. Kural 11
 `FutureProvider`). Yalnızca asset sunucusu bağlıyken çalışır — bağlantı yoksa
 (veya kontrol hata verirse) hiç sonuç üretmez ve Validation ekranı "Asset checks
 skipped" uyarısı gösterir; bu durumda health score de yalnızca senkron kuralları
-yansıtır. Klasörleri bir kez listeleyip bir var-olma indeksi kurar, sonra tüm
-`asset_image` referanslarını bu indekse karşı kontrol eder. `allValidationResultsProvider`,
-senkron `ContentValidator` sonuçlarıyla bu async sonucu birleştirir; async provider
-her içerik değişiminde yeniden çalıştığından, `skipLoadingOnReload: true` ile
-yeniden yüklenirken önceki sonuç korunur — aksi halde her düzenlemede health score
-geçici olarak zıplardı.
+yansıtır. `contentStateProvider` ve `feedbackContentProvider` üzerinde yalnızca
+görsel yolu imzalarını `select` ile izler (metin düzenlemelerinde HTTP isteği
+atmaz), klasörleri paralel listeleyip bir var-olma indeksi kurar ve eksik görseli
+kullanan **her** kaynak dosyaya uyarı üretir. `allValidationResultsProvider`,
+senkron `ContentValidator` sonuçlarıyla bu async sonucu `skipLoadingOnReload: true`
+ile birleştirir.
 
 ## Health Score Formülü
 

@@ -213,6 +213,11 @@ void main() {
             baseUrl: 'http://localhost:8080',
             client: MockClient((request) async {
               if (request.method == 'PUT') puts.add(request);
+              // No id_counters.json on the server yet: the counters write
+              // reads it first, and a 200 with an empty body is malformed.
+              if (request.method == 'GET') {
+                return http.Response('{"error":"Not found"}', 404);
+              }
               return http.Response('', 200);
             }),
           ),
