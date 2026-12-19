@@ -139,8 +139,11 @@ void main() {
       await tester.tap(find.byIcon(Icons.play_circle_filled));
       await tester.pumpAndSettle();
 
+      // The tab appends a cache-busting query to the URL; it is not what this
+      // test is about.
+      final calls = [for (final c in player.calls) c.split('?').first];
       expect(
-        player.calls,
+        calls,
         ['play:http://localhost:8080/api/files/audio/welcome.mp3', 'pause',
             'resume'],
         reason: 'the button says Pause, so it must not restart the track',

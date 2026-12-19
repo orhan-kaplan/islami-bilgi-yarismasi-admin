@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +13,8 @@ import 'multiple_choice_form.dart';
 import 'question_draft_controller.dart';
 import 'sorting_form.dart';
 import 'true_false_form.dart';
+import 'form_field_sync.dart';
+import '../../providers/id_counters_sync_providers.dart';
 
 /// Delegates to type-specific question form based on selected type.
 ///
@@ -30,8 +34,9 @@ class QuestionForm extends ConsumerStatefulWidget {
   /// The question to edit, or null to create a new one.
   final QuestionModel? question;
 
-  /// Callback when the form is saved with a valid question.
-  final ValueChanged<QuestionModel> onSave;
+  /// Callback when the form is saved with a valid question. While a returned
+  /// future runs (e.g. an id reservation), further submits are ignored.
+  final FutureOr<void> Function(QuestionModel) onSave;
 
   /// Callback when the question is deleted, or null when deletion is not
   /// available (create mode).
@@ -56,6 +61,19 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
   final QuestionDraftController _draftController = QuestionDraftController();
   bool _subFormDirty = false;
   int _externalSyncRevision = 0;
+  bool _saving = false;
+
+  /// Passes [question] to [QuestionForm.onSave] unless a save is still
+  /// running, so a double submit adds one question, not two.
+  Future<void> _handleSave(QuestionModel question) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await widget.onSave(question);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   static const _typeLabels = {
     'multiple_choice': 'Multiple Choice',
@@ -69,19 +87,40 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
     super.initState();
     _selectedType = widget.question?.type ?? 'multiple_choice';
     _currentQuestionText = widget.question?.questionText ?? '';
+    // About to issue an id on save: fold in what other writers (a second
+    // tab) recorded since the last merge, if that is older than its window.
+    // Only when the app already runs the counters sync.
+    if (widget.question == null && ref.exists(serverIdCountersSyncProvider)) {
+      ref.read(serverIdCountersSyncProvider).refreshIfStale();
+    }
   }
 
   @override
   void didUpdateWidget(covariant QuestionForm oldWidget) {
     super.didUpdateWidget(oldWidget);
     final next = widget.question;
-    if (next != null && next != oldWidget.question) {
-      if (_selectedType != next.type) {
-        _selectedType = next.type;
+    final prev = oldWidget.question;
+    if (next != null && next != prev) {
+      // Same rule as the sub-forms (form_field_sync.dart): a different
+      // question resets the form; the same question only follows the fields
+      // the user has not changed, and the sub-form reports its own dirty
+      // state against the new model.
+      final same = prev != null && prev.id == next.id;
+      final type = syncValueFromModel(
+          current: _selectedType,
+          previous: prev?.type ?? '',
+          next: next.type,
+          sameRecord: same);
+      if (_selectedType != type) {
+        _selectedType = type;
         _externalSyncRevision++;
       }
-      _currentQuestionText = next.questionText;
-      _subFormDirty = false;
+      _currentQuestionText = syncValueFromModel(
+          current: _currentQuestionText,
+          previous: prev?.questionText ?? '',
+          next: next.questionText,
+          sameRecord: same);
+      if (!same) _subFormDirty = false;
     }
   }
 
@@ -208,7 +247,8 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
             excludeQuestionIndex: widget.questionIndex,
           ),
           const SizedBox(height: 8),
-          _buildTypeForm(),
+          // Disabled while a save runs.
+          IgnorePointer(ignoring: _saving, child: _buildTypeForm()),
         ],
       ),
     );
@@ -224,7 +264,7 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
       'multiple_choice' => MultipleChoiceForm(
           key: ValueKey('mc_$_selectedType'),
           question: questionForForm,
-          onSave: widget.onSave,
+          onSave: _handleSave,
           onQuestionTextChanged: _onQuestionTextChanged,
           draftController: _draftController,
           onDirtyChanged: _onSubFormDirtyChanged,
@@ -232,7 +272,7 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
       'true_false' => TrueFalseForm(
           key: ValueKey('tf_$_selectedType'),
           question: questionForForm,
-          onSave: widget.onSave,
+          onSave: _handleSave,
           onQuestionTextChanged: _onQuestionTextChanged,
           draftController: _draftController,
           onDirtyChanged: _onSubFormDirtyChanged,
@@ -240,7 +280,7 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
       'matching' => MatchingForm(
           key: ValueKey('match_$_selectedType'),
           question: questionForForm,
-          onSave: widget.onSave,
+          onSave: _handleSave,
           onQuestionTextChanged: _onQuestionTextChanged,
           draftController: _draftController,
           onDirtyChanged: _onSubFormDirtyChanged,
@@ -248,7 +288,7 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
       'sorting' => SortingForm(
           key: ValueKey('sort_$_selectedType'),
           question: questionForForm,
-          onSave: widget.onSave,
+          onSave: _handleSave,
           onQuestionTextChanged: _onQuestionTextChanged,
           draftController: _draftController,
           onDirtyChanged: _onSubFormDirtyChanged,
@@ -256,7 +296,7 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
       _ => MultipleChoiceForm(
           key: ValueKey('default_$_selectedType'),
           question: questionForForm,
-          onSave: widget.onSave,
+          onSave: _handleSave,
           onQuestionTextChanged: _onQuestionTextChanged,
           draftController: _draftController,
           onDirtyChanged: _onSubFormDirtyChanged,

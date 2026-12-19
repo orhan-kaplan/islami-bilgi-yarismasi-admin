@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
@@ -27,7 +26,11 @@ void downloadFile(Uint8List bytes, String filename) {
   anchor.click();
 
   web.document.body?.removeChild(anchor);
-  Timer(const Duration(seconds: 1), () {
-    web.URL.revokeObjectURL(url);
-  });
+  // A browser timer rather than a Dart Timer: the revoke is the browser's
+  // business, and a Dart timer outlived the widget that started the export
+  // (it was reported as pending after dispose).
+  web.window.setTimeout(
+    (() => web.URL.revokeObjectURL(url)).toJS,
+    1000.toJS,
+  );
 }

@@ -212,6 +212,10 @@ Her varlık için **şimdiye kadar verilmiş** en yüksek ID. Mobil uygulama ile
 | `question` | `last_question_id` |
 
 - `atLeast(IdCounters)` — alan bazında maksimum
+- `IdCounters.only(IdKind, int)` — yalnızca verilen alanı dolduran, diğerleri sıfır sayaç
+- `of(IdKind)` — verilen varlığın sayacı
+
+`IdKind` (`id_counters.dart`): `series`, `book`, `level`, `question`. Sayaç sunucuda rezervasyon (`ServerIdCountersSync.reserveIds`) ve `ContentNotifier.nextIdFor`/`isIdInUse` tarafından varlık türünü seçmek için kullanılır (bkz. `docs/PROVIDERS.md`).
 
 ---
 
@@ -333,3 +337,12 @@ Detaylı CRUD ve ekran davranışı için `docs/PROVIDERS.md` ("Feedback İçeri
 | `GameConfigState` | Tüm game_config.json'un aggregate state'i |
 
 Bu sınıflar mobil uygulamanın `lib/core/services/game_config.dart` dosyasındaki karşılıklarıyla bire bir eşleşir (bkz. mobil app `docs/SERVICES.md`).
+
+### Bilinmeyen anahtarlar
+
+Model yalnızca bildiği anahtarları düzenler; dosyada başka anahtar varsa (daha yeni bir uygulama sürümü ya da elle eklenmiş) kaydetme onları düşürmez:
+
+- `GameConfigState.unknownKeys` — kaynak JSON'daki bilinmeyen girdiler, dosyadaki gibi iç içe (`fromJson` bilinen anahtar ağacına göre ayıklar). `toJson` bunları, modelin sahip olduğu değerlerin üzerine yazmadan geri ekler.
+- `LearnedBand`, `TimeSlotConfig` ve `ScoreClause` (listelerdeki öğeler ve skor koşulları, `unknownKeys` ağacına sığmaz) kendi `extra` haritasını taşır; `toJson` yazar, `copyWith` korur.
+- `audio` bölümü normalde tamamı varsayılansa yazılmaz; dosyada bilinmeyen anahtarlı bir `audio` bölümü varsa varsayılanlar dahil tam yazılır ki bilinmeyen anahtarlar bilinen komşularıyla kalsın.
+- `copyWith` `unknownKeys`'i korur.

@@ -349,54 +349,9 @@ class _ImagesTabState extends ConsumerState<ImagesTab>
   }
 
   Future<void> _createNewFolder() async {
-    final nameController = TextEditingController();
     final folderName = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Create New Folder'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: nameController,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Folder name',
-                hintText: 'e.g. book_4',
-              ),
-              onSubmitted: (value) => Navigator.of(context).pop(value),
-            ),
-            const SizedBox(height: 8),
-            // Ad sessizce sanitize ediliyordu; kullanıcı sonucu ancak klasör
-            // oluştuktan sonra görüyordu.
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: nameController,
-              builder: (context, value, _) {
-                final typed = value.text.trim();
-                if (typed.isEmpty) return const SizedBox.shrink();
-                final sanitized = AssetPathUtils.sanitizeFilename(typed);
-                if (sanitized == typed) return const SizedBox.shrink();
-                return Text(
-                  'Will be created as: $sanitized',
-                  style: Theme.of(context).textTheme.bodySmall,
-                );
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(context).pop(nameController.text),
-            child: const Text('Create'),
-          ),
-        ],
-      ),
+      builder: (context) => const _NewFolderDialog(),
     );
 
     if (folderName == null || folderName.trim().isEmpty) return;
@@ -520,6 +475,73 @@ class _ImageCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "Create New Folder" dialog. Owns its text controller so the controller is
+/// disposed together with the route, after the closing animation.
+class _NewFolderDialog extends StatefulWidget {
+  const _NewFolderDialog();
+
+  @override
+  State<_NewFolderDialog> createState() => _NewFolderDialogState();
+}
+
+class _NewFolderDialogState extends State<_NewFolderDialog> {
+  final _nameController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Create New Folder'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Folder name',
+              hintText: 'e.g. book_4',
+            ),
+            onSubmitted: (value) => Navigator.of(context).pop(value),
+          ),
+          const SizedBox(height: 8),
+          // The name used to be sanitized silently; the user only saw the
+          // result once the folder existed.
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _nameController,
+            builder: (context, value, _) {
+              final typed = value.text.trim();
+              if (typed.isEmpty) return const SizedBox.shrink();
+              final sanitized = AssetPathUtils.sanitizeFilename(typed);
+              if (sanitized == typed) return const SizedBox.shrink();
+              return Text(
+                'Will be created as: $sanitized',
+                style: Theme.of(context).textTheme.bodySmall,
+              );
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_nameController.text),
+          child: const Text('Create'),
+        ),
+      ],
     );
   }
 }

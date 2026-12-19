@@ -24,6 +24,7 @@ Ham JSON string'lerini veri modellerine dönüştürür.
 
 - Geçersiz JSON → `FormatException` fırlatılır (açıklayıcı mesaj ile)
 - Beklenmeyen yapı (array yerine object, vb.) → `FormatException`
+- Yanlış tipli değer (`"id": "3"`, nesne yerine string, eksik zorunlu alan) modellerin `fromJson`'ındaki `TypeError` olarak fırlar; `JsonParser` bunu da `FormatException`'a çevirir (`Invalid {type}: a value has the wrong type`), böylece yalnızca `FormatException` yakalayan çağıranlar hatayı kaçırmaz
 - Her metot kendi hata mesajını üretir: `"Invalid JSON in {type} data: {detail}"`
 
 ---
@@ -151,6 +152,8 @@ ZIP arşivlerini ve bireysel JSON dosyalarını import eder.
 | `parseExtras(Map)` | Dosya adı → bytes | sidecar feedback/game_config |
 | `importFiles(Map<String, Uint8List>)` | Dosya adı → bytes map | `(ContentState, List<ImportIssue>)` |
 
+ZIP arşivi tek sefer decode edilir (`_decodeArchive`); `importAll` içerik ve sidecar ayrıştırması için aynı dosya haritasını paylaşır.
+
 ### Path Normalization
 
 ZIP içindeki dosya yolları normalize edilir:
@@ -158,6 +161,7 @@ ZIP içindeki dosya yolları normalize edilir:
 - `data/` prefix'i strip edilir
 - `__MACOSX` dosyaları atlanır
 - Sonuç: `series.json`, `books.json`, `content/book_1.json` gibi temiz yollar
+- `content/` altındaki dosya adı `/`, `\` veya `..` içeriyorsa (`ZipImporter.isPlainContentFileName`) atlanır ve warning üretilir; `importFiles` de bu adlı `book_*.json` dosyalarını almaz. Bu adlar sunucuda `data/content/<ad>` olur ve `books.json`'daki `content_file` anahtarıdır; ayırıcı ya da `..` listelenenden farklı bir dosyayı adresler. Yalnızca bu tür adlardan oluşan bir arşiv "tanınan dosya yok" olarak reddedilir
 
 ### importFiles Dosya Tanıma
 
@@ -200,7 +204,7 @@ Uint8List exportZip(
 })
 ```
 
-`feedback` / `gameConfig` verilmezse ZIP şekli eskisi gibi kalır (4 top-level + `content/`). Dashboard ve bağlantısız Ctrl+S bunları ekler. Eski ZIP import'ta sidecar yoksa uyarı verilir; mevcut feedback/oyun state silinmez.
+`feedback` / `gameConfig` verilmezse ZIP şekli eskisi gibi kalır (4 top-level + `content/`). Dashboard, Ctrl+E ve bağlantısız Ctrl+S (`exportZipDownload`, `save_export_actions.dart`) bunları yalnızca yüklendiyse (`feedbackWritableProvider` / `gameConfigWritableProvider`) ekler: yüklenmemişken state yer tutucudur (doğrulamadan geçemeyen boş feedback; sonraki bir import'ta gerçek dosyanın üzerine yazılabilecek varsayılan game config). Eski ZIP import'ta sidecar yoksa uyarı verilir; mevcut feedback/oyun state silinmez.
 
 ### Çalışma Akışı
 
@@ -255,7 +259,7 @@ void downloadFile(Uint8List bytes, String filename)
 2. `URL.createObjectURL(blob)` ile geçici URL üretilir
 3. Gizli `<a>` elementi oluşturulur (`download` attribute ile)
 4. `anchor.click()` tetiklenir → tarayıcı indirme başlar
-5. Element kaldırılır ve `URL.revokeObjectURL` 1 saniye gecikmeli çalıştırılır (Safari/Firefox'ta indirme başlamadan Blob URL'in iptal edilmemesi için)
+5. Element kaldırılır ve `URL.revokeObjectURL` tarayıcının `window.setTimeout`'u ile 1 saniye gecikmeli çalıştırılır (Safari/Firefox'ta indirme başlamadan Blob URL'in iptal edilmemesi için). Dart `Timer` kullanılmaz: export'u başlatan widget dispose olduktan sonra "bekleyen timer" olarak kalıyordu
 
 
 ---
@@ -315,14 +319,17 @@ class SearchResult {
   final Set<int> matchingSeriesIds;         // Doğrudan eşleşen seriler
   final Set<int> matchingBookIds;           // Doğrudan eşleşen kitaplar
   final Set<int> matchingLevelIds;          // Doğrudan eşleşen level'lar
-  final Set<int> matchingQuestionIndices;   // Geriye dönük uyumlu kodlama
-  final Set<(int, int)> matchingQuestionKeys; // Çakışmasız (levelId, questionIndex)
+  final Set<(int, int)> matchingQuestionKeys; // (levelId, questionIndex)
   final Set<int> visibleSeriesIds;          // Eşleşen + ata seriler
   final Set<int> visibleBookIds;            // Eşleşen + ata kitaplar
   final Set<int> visibleLevelIds;           // Eşleşen + ata level'lar
   bool isQuestionMatch(int levelId, int questionIndex);
 }
 ```
+
+Eski `matchingQuestionIndices` (`levelId * 1000 + index` kodlaması) kaldırıldı; `isQuestionMatch` yalnızca `matchingQuestionKeys`'e bakar.
+
+`filter` sorguyu `trim()` eder (yapıştırılan başlığın kenar boşlukları eşleşmeyi gizlemesin). `normalize` sonucu kaynak string başına statik bir haritada önbelleğe alınır (her aramada tüm ağacın metinleri yeniden normalize edilmesin); harita 50000 girdiyi aşınca temizlenir.
 
 ### Arama Kapsamı
 
@@ -425,10 +432,11 @@ AssetServerClient({String baseUrl = 'http://localhost:8080', http.Client? client
 | `health()` | GET `/api/health` | Server durumu (5s timeout) |
 | `getFile(String)` | GET `/api/files/{path}` | Dosya bytes |
 | `getFileAsString(String)` | GET `/api/files/{path}` | Dosya string |
+| `getFileWithEtag(String)` | GET `/api/files/{path}` | `(body, etag)` kaydı: UTF-8 string ve sunucunun `ETag` başlığı (göndermediyse `null`); etag sonraki yazmada `ifMatch` olarak geri verilir |
 | `listDirectory(String)` | GET `/api/list/{path}` | Dizin listesi |
-| `putFile(String, Uint8List)` | PUT `/api/files/{path}` | Dosya üzerine yaz |
-| `createFile(String, Uint8List)` | POST `/api/files/{path}` | Yeni dosya (409 if exists) |
-| `deleteFile(String)` | DELETE `/api/files/{path}` | Dosya sil |
+| `putFile(String, Uint8List, {String? ifMatch})` | PUT `/api/files/{path}` | Dosya üzerine yaz; yeni ETag'i (`String?`) döndürür. `ifMatch` verilirse yazma yalnızca dosya hâlâ o ETag'e sahipken olur, değilse 412 |
+| `createFile(String, Uint8List)` | POST `/api/files/{path}` | Yeni dosya (409 if exists); ETag'i (`String?`) döndürür |
+| `deleteFile(String, {String? ifMatch})` | DELETE `/api/files/{path}` | Dosya sil; `ifMatch` `putFile`'daki gibi koşullu yapar |
 | `createFolder(String)` | POST `/api/folders/{path}` | Klasör oluştur |
 | `findCodeReferences(String)` | GET `/api/code-references/{path}` | Mobil app kodunda asset'i kullanan satırlar → `List<CodeReference>` (`file`, `line`) |
 | `syncPubspec()` | POST `/api/sync-pubspec` | `images/` altındaki dizinleri ana projenin pubspec.yaml'ına yazar |
@@ -442,6 +450,7 @@ Sunucudan gelebilecek, istemci tarafında anlamı olan durumlar:
 | Kod | Ne zaman |
 |-----|----------|
 | 403 | Yol assets kökünün dışına çıkıyor, adda kontrol karakteri var, ya da yazma isteği izinli olmayan bir `Origin` taşıyor |
+| 412 | `ifMatch` verilen `putFile`/`deleteFile`'da dosya o okumadan beri değişmiş (ya da yok); sunucu hiçbir şeye dokunmaz |
 | 409 | `createFile` için dosya zaten var; `syncPubspec` için pubspec.yaml'da `- assets/images/` çapa satırı yok (dosya değiştirilmedi) |
 | 415 | Uzantı, hedef dizin için izinli listede değil |
 

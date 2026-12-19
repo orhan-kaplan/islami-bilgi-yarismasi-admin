@@ -127,6 +127,18 @@ class AssetServerClient {
     return response.body;
   }
 
+  /// Read a file as a UTF-8 string together with its ETag (`null` when the
+  /// server sent none).
+  ///
+  /// Pass the ETag back as `ifMatch` to [putFile]/[deleteFile] to make the
+  /// write conditional: the server answers 412 when the file changed since.
+  Future<({String body, String? etag})> getFileWithEtag(String apiPath) async {
+    final uri = _uri('files', apiPath);
+    final response = await _client.get(uri).timeout(_fileTimeout);
+    _throwIfNotOk(response);
+    return (body: response.body, etag: response.headers['etag']);
+  }
+
   /// List directory contents.
   Future<List<FileEntry>> listDirectory(String apiPath) async {
     final uri = _uri('list', apiPath);
@@ -138,28 +150,46 @@ class AssetServerClient {
         .toList();
   }
 
-  /// Write or overwrite a file at the given path.
-  Future<void> putFile(String apiPath, Uint8List bytes) async {
+  /// Write or overwrite a file at the given path; returns the new ETag when
+  /// the server sent one.
+  ///
+  /// With [ifMatch] the write only happens while the file still has that
+  /// ETag; otherwise the server answers 412 ([AssetServerException]) and
+  /// leaves the file alone. Without it the write is unconditional.
+  Future<String?> putFile(
+    String apiPath,
+    Uint8List bytes, {
+    String? ifMatch,
+  }) async {
     final uri = _uri('files', apiPath);
     final response = await _client
-        .put(uri, body: bytes, headers: _binaryHeaders)
+        .put(uri, body: bytes, headers: {
+          ..._binaryHeaders,
+          'If-Match': ?ifMatch,
+        })
         .timeout(_fileTimeout);
     _throwIfNotOk(response);
+    return response.headers['etag'];
   }
 
-  /// Create a new file at the given path. Fails with 409 if it already exists.
-  Future<void> createFile(String apiPath, Uint8List bytes) async {
+  /// Create a new file at the given path and return its ETag when the server
+  /// sent one. Fails with 409 if it already exists.
+  Future<String?> createFile(String apiPath, Uint8List bytes) async {
     final uri = _uri('files', apiPath);
     final response = await _client
         .post(uri, body: bytes, headers: _binaryHeaders)
         .timeout(_fileTimeout);
     _throwIfNotOk(response);
+    return response.headers['etag'];
   }
 
-  /// Delete a file at the given path.
-  Future<void> deleteFile(String apiPath) async {
+  /// Delete a file at the given path; [ifMatch] makes it conditional like
+  /// [putFile].
+  Future<void> deleteFile(String apiPath, {String? ifMatch}) async {
     final uri = _uri('files', apiPath);
-    final response = await _client.delete(uri).timeout(_fileTimeout);
+    final response = await _client
+        .delete(uri, headers: {'If-Match': ?ifMatch})
+        .timeout(_fileTimeout);
     _throwIfNotOk(response);
   }
 

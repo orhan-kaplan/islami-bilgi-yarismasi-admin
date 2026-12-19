@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+/// The entities that carry a permanent id tracked by [IdCounters].
+enum IdKind { series, book, level, question }
+
 /// The highest id ever issued per entity, persisted in `data/id_counters.json`.
 ///
 /// The mobile app keeps progress, statistics, learned items and favorites by
@@ -45,6 +48,22 @@ class IdCounters {
         level: math.max(level, other.level),
         question: math.max(question, other.question),
       );
+
+  /// Counters that are zero except [kind], which is [value].
+  factory IdCounters.only(IdKind kind, int value) => switch (kind) {
+        IdKind.series => IdCounters(series: value),
+        IdKind.book => IdCounters(book: value),
+        IdKind.level => IdCounters(level: value),
+        IdKind.question => IdCounters(question: value),
+      };
+
+  /// The counter for [kind].
+  int of(IdKind kind) => switch (kind) {
+        IdKind.series => series,
+        IdKind.book => book,
+        IdKind.level => level,
+        IdKind.question => question,
+      };
 
   IdCounters copyWith({int? series, int? book, int? level, int? question}) =>
       IdCounters(

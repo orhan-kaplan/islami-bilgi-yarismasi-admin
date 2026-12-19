@@ -8,6 +8,7 @@ import '../../data/models/game_config_models.dart';
 import '../../data/services/game_config_validator.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
+import 'save_failure_providers.dart';
 import 'game_config_providers.dart';
 
 enum GameConfigSaveStatus { idle, saving, saved, error }
@@ -33,6 +34,7 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
   int _changeVersion = 0;
   int _savedVersion = 0;
   Future<bool>? _inFlightSave;
+  bool _listening = false;
 
   bool get hasPendingChange =>
       _hasPendingChange || _changeVersion != _savedVersion;
@@ -55,6 +57,9 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
   }
 
   void _startListening() {
+    // A reload leaves and re-enters the ready state; subscribe only once.
+    if (_listening) return;
+    _listening = true;
     _ref.listen<GameConfigState>(gameConfigProvider, (previous, next) {
       if (previous == null) return;
       _onContentChanged();
@@ -134,6 +139,7 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
       final bytes = Uint8List.fromList(utf8.encode(jsonString));
 
       await client.putFile('data/game_config.json', bytes);
+      clearSaveFailure(_ref, 'data/game_config.json');
 
       _savedVersion = targetVersion;
       _hasPendingChange = _changeVersion != _savedVersion;
@@ -153,8 +159,9 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
         });
       }
       return false;
-    } catch (_) {
+    } catch (e) {
       _hasPendingChange = true;
+      if (mounted) recordSaveFailure(_ref, 'data/game_config.json', e);
       if (mounted) {
         state = GameConfigSaveStatus.error;
       }
@@ -162,7 +169,10 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
     }
   }
 
-  Future<void> flushPendingSave({bool force = false}) async {
+  /// Flushes a pending debounced save now, serialized behind any in-flight
+  /// write. Completes with whether the file is now saved — `true` as well when there
+  /// was nothing to write or the file is not writable (never loaded).
+  Future<bool> flushPendingSave({bool force = false}) async {
     _debounceTimer?.cancel();
     _debounceTimer = null;
 
@@ -173,11 +183,12 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
     _debounceTimer?.cancel();
     _debounceTimer = null;
 
-    if (!force && !hasPendingChange) return;
-    if (!_ref.read(gameConfigWritableProvider)) return;
-    if (!_ref.read(isServerConnectedProvider)) return;
+    if (!force && !hasPendingChange) return true;
+    if (!_ref.read(gameConfigWritableProvider)) return true;
+    if (!_ref.read(isServerConnectedProvider)) return false;
 
     await _runSerializedSave(flushImmediate: true, force: force);
+    return mounted && state != GameConfigSaveStatus.error && !hasPendingChange;
   }
 
   @override

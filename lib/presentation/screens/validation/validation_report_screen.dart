@@ -6,6 +6,7 @@ import '../../../core/theme/admin_theme.dart';
 import '../../../data/services/content_validator.dart';
 import '../../providers/connectivity_providers.dart';
 import '../../providers/validation_providers.dart';
+import '../../providers/asset_list_providers.dart';
 
 /// Screen displaying the full validation report.
 ///
@@ -36,7 +37,13 @@ class ValidationReportScreen extends ConsumerWidget {
             tooltip: 'Re-run asset checks',
             // Eksik asset uyarısı, dosya yüklendikten sonra da duruyordu:
             // bu provider içerik değişmeden yeniden çalışmıyor.
-            onPressed: () => ref.invalidate(missingAssetValidationProvider),
+            // The check lists folders through assetListProvider, which is
+            // cached; re-reading the folders picks up files changed outside
+            // the admin tool too.
+            onPressed: () {
+              ref.invalidate(assetListProvider);
+              ref.invalidate(missingAssetValidationProvider);
+            },
           ),
           const SizedBox(width: 8),
         ],

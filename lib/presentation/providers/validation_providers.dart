@@ -8,6 +8,7 @@ import '../../data/services/asset_path_utils.dart';
 import '../../data/services/asset_server_client.dart';
 import '../../data/services/asset_reference_detector.dart';
 import '../../data/services/content_validator.dart';
+import 'asset_list_providers.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
 import 'content_providers.dart';
@@ -63,17 +64,42 @@ String _feedbackAssetSignature(FeedbackContentState feedback) {
 /// Derived provider that runs all validation checks on the current content state.
 /// Returns the full list of issues (both errors and warnings).
 ///
-/// Also watches `quiz.lives` from [gameConfigProvider] — and only that field,
-/// so unrelated game config edits do not re-run the validator — for the
-/// rule that compares levels with lives (11.7). It only produces warnings,
+/// Also watches `quiz.lives` from [gameConfigProvider] through
+/// [validationLivesProvider] — only that field, and not per keystroke while
+/// it is being typed — for the rule that compares levels with lives (11.7). It only produces warnings,
 /// so a game config edit never changes which content files may be saved;
 /// game_config.json itself is gated by `validateGameConfigData`, not by
 /// this list.
 final validationResultsProvider = Provider<List<ValidationIssue>>((ref) {
   final state = ref.watch(contentStateProvider);
-  final lives = ref.watch(gameConfigProvider.select((c) => c.quiz.lives));
+  final lives = ref.watch(validationLivesProvider);
   return ContentValidator().validateAll(state, lives: lives);
 });
+
+/// Whether the Game Config screen's "Lives" field is being edited (focused).
+final livesFieldEditingProvider = StateProvider<bool>((ref) => false);
+
+/// `quiz.lives` as seen by [validationResultsProvider].
+///
+/// Follows [gameConfigProvider] immediately (load, import, undo), except
+/// while the Lives field is focused: typing "345" would otherwise run the
+/// full content validator for "3", "34" and "345". The field still writes
+/// every keystroke to the config, so auto-save and Ctrl/Cmd+S see it; the
+/// validator catches up when the field loses focus.
+class ValidationLives extends StateNotifier<int> {
+  ValidationLives(Ref ref) : super(ref.read(gameConfigProvider).quiz.lives) {
+    ref.listen<int>(gameConfigProvider.select((c) => c.quiz.lives),
+        (_, next) {
+      if (!ref.read(livesFieldEditingProvider)) state = next;
+    });
+    ref.listen<bool>(livesFieldEditingProvider, (_, editing) {
+      if (!editing) state = ref.read(gameConfigProvider).quiz.lives;
+    });
+  }
+}
+
+final validationLivesProvider =
+    StateNotifierProvider<ValidationLives, int>((ref) => ValidationLives(ref));
 
 /// 11.3 — async provider that checks asset_image paths against the server's file system.
 ///
@@ -112,8 +138,6 @@ final missingAssetValidationProvider =
     }
   }
 
-  final client = ref.read(assetServerClientProvider);
-
   // Determine unique parent API directories to list.
   final directoriesToList = <String>{};
   for (final appPath in referencedPaths) {
@@ -123,13 +147,19 @@ final missingAssetValidationProvider =
     }
   }
 
-  // List all referenced directories in parallel.
+  // List all referenced directories in parallel, through [assetListProvider]
+  // (watched before the first await): the asset tabs and image pickers
+  // invalidate it after an upload or delete, which re-runs this check without
+  // a content edit.
+  final listings = {
+    for (final dir in directoriesToList) dir: _listDirectory(ref, dir),
+  };
   final existingFiles = <String>{};
   final uncheckedDirectories = <String>{};
   await Future.wait(
     directoriesToList.map((dir) async {
       try {
-        final entries = await client.listDirectory(dir);
+        final entries = await listings[dir]!;
         for (final entry in entries) {
           existingFiles.add(AssetPathUtils.apiPathToAppPath(entry.path));
         }
@@ -159,6 +189,27 @@ final missingAssetValidationProvider =
 
   return issues;
 });
+
+/// The listing of [dir] for the missing-asset check.
+///
+/// A failure (other than 404) cached by an earlier run is not reused: the
+/// folder is listed again directly, so a server hiccup does not leave it
+/// unchecked until something invalidates the cache. A listing that failed
+/// during this run leaves the folder unchecked for this run only.
+Future<List<FileEntry>> _listDirectory(Ref ref, String dir) {
+  final future = ref.watch(assetListProvider(dir).future);
+  // Read, not watched: watching the AsyncValue would re-run the whole check
+  // each time a listing finishes loading.
+  final cached = ref.read(assetListProvider(dir));
+  final error = cached.error;
+  final cachedFailure = cached.hasError &&
+      !cached.isLoading &&
+      !(error is AssetServerException && error.statusCode == 404);
+  if (cachedFailure) {
+    return ref.read(assetServerClientProvider).listDirectory(dir);
+  }
+  return future;
+}
 
 /// The API_Path directory holding [appPath], matching how the listing index
 /// above is keyed.

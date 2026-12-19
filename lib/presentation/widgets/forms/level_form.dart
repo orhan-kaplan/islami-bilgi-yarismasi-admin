@@ -7,7 +7,11 @@ import '../../providers/auto_save_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../shared/confirm_dialog.dart';
+import '../../../data/models/id_counters.dart';
+import 'create_form_id.dart';
+import 'form_field_sync.dart';
 import 'inline_image_picker.dart';
+import '../../providers/id_counters_sync_providers.dart';
 
 /// Form for creating or editing a [LevelModel].
 ///
@@ -44,7 +48,8 @@ class LevelForm extends ConsumerStatefulWidget {
   ConsumerState<LevelForm> createState() => _LevelFormState();
 }
 
-class _LevelFormState extends ConsumerState<LevelForm> {
+class _LevelFormState extends ConsumerState<LevelForm>
+    with CreateFormId<LevelForm> {
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _idController;
@@ -58,10 +63,28 @@ class _LevelFormState extends ConsumerState<LevelForm> {
   bool get _isEditing => widget.level != null;
 
   @override
+  IdKind get createIdKind => IdKind.level;
+
+  @override
+  bool get isCreating => !_isEditing;
+
+  @override
+  TextEditingController get createIdController => _idController;
+
+  String get _imageDirectory =>
+      'images/book_${widget.level?.bookId ?? widget.bookId ?? 0}/';
+
+  @override
   void initState() {
     super.initState();
     final level = widget.level;
     final notifier = ref.read(contentStateProvider.notifier);
+    // About to issue an id on save: fold in what other writers (a second
+    // tab) recorded since the last merge, if that is older than its window.
+    // Only when the app already runs the counters sync.
+    if (widget.level == null && ref.exists(serverIdCountersSyncProvider)) {
+      ref.read(serverIdCountersSyncProvider).refreshIfStale();
+    }
 
     _idController = TextEditingController(
       text: level != null ? level.id.toString() : notifier.nextLevelId.toString(),
@@ -80,6 +103,7 @@ class _LevelFormState extends ConsumerState<LevelForm> {
       text: level?.unlockScore.toString() ?? '0',
     );
     _assetImage = level?.assetImage;
+    initCreateFormId();
 
     _categoryNameController.addListener(_onDraftChanged);
     _titleController.addListener(_onDraftChanged);
@@ -90,25 +114,36 @@ class _LevelFormState extends ConsumerState<LevelForm> {
   void didUpdateWidget(covariant LevelForm oldWidget) {
     super.didUpdateWidget(oldWidget);
     final next = widget.level;
-    if (next != null && next != oldWidget.level) {
+    final prev = oldWidget.level;
+    if (next != null && next != prev) {
+      // Only fields the model changed and the user left alone follow it;
+      // see form_field_sync.dart.
+      final same = prev != null && prev.id == next.id;
       _isSyncingFromWidget = true;
-      if (_idController.text != next.id.toString()) {
-        _idController.text = next.id.toString();
-      }
-      if (_categoryNameController.text != next.categoryName) {
-        _categoryNameController.text = next.categoryName;
-      }
-      if (_levelOrderController.text != next.levelOrder.toString()) {
-        _levelOrderController.text = next.levelOrder.toString();
-      }
-      if (_titleController.text != next.title) {
-        _titleController.text = next.title;
-      }
-      if (_unlockScoreController.text != next.unlockScore.toString()) {
-        _unlockScoreController.text = next.unlockScore.toString();
-      }
-      _assetImage = next.assetImage;
+      syncTextFromModel(_idController,
+          previous: '${prev?.id}', next: '${next.id}', sameRecord: same);
+      syncTextFromModel(_categoryNameController,
+          previous: prev?.categoryName ?? '',
+          next: next.categoryName,
+          sameRecord: same);
+      syncTextFromModel(_levelOrderController,
+          previous: '${prev?.levelOrder}',
+          next: '${next.levelOrder}',
+          sameRecord: same);
+      syncTextFromModel(_titleController,
+          previous: prev?.title ?? '', next: next.title, sameRecord: same);
+      syncTextFromModel(_unlockScoreController,
+          previous: '${prev?.unlockScore}',
+          next: '${next.unlockScore}',
+          sameRecord: same);
+      _assetImage = syncValueFromModel(
+          current: _assetImage,
+          previous: prev?.assetImage,
+          next: next.assetImage,
+          sameRecord: same);
       _isSyncingFromWidget = false;
+      // The draft is now compared against the new model.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onDraftChanged());
     }
   }
 
@@ -148,15 +183,23 @@ class _LevelFormState extends ConsumerState<LevelForm> {
     super.dispose();
   }
 
-  void _save() {
+  /// Guarded: a second submit while this one runs is ignored.
+  Future<void> _save() => guardedSave(_doSave);
+
+  Future<void> _doSave() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final notifier = ref.read(contentStateProvider.notifier);
+    // A new level is saved under the id the form shows (reserved on the
+    // server when connected; see create_form_id.dart).
+    final id = _isEditing ? widget.level!.id : await claimCreateId();
+    if (id == null || !mounted) return;
 
     // Push current state to history before applying the change.
     ref.read(historyProvider.notifier).pushState(ref.read(contentStateProvider));
 
-    final notifier = ref.read(contentStateProvider.notifier);
     final level = LevelModel(
-      id: int.parse(_idController.text),
+      id: id,
       bookId: widget.level?.bookId ?? widget.bookId ?? 0,
       categoryName: _categoryNameController.text.trim(),
       levelOrder: int.parse(_levelOrderController.text),
@@ -166,10 +209,10 @@ class _LevelFormState extends ConsumerState<LevelForm> {
       questions: widget.level?.questions ?? [],
     );
 
+    final savedId =
+        _isEditing ? level.id : notifier.addLevel(widget.contentFile, level);
     if (_isEditing) {
       notifier.updateLevel(widget.contentFile, level);
-    } else {
-      notifier.addLevel(widget.contentFile, level);
     }
     ref.read(formDraftDirtyProvider.notifier).state = false;
 
@@ -177,7 +220,7 @@ class _LevelFormState extends ConsumerState<LevelForm> {
       SnackBar(content: Text(_isEditing ? 'Level updated' : 'Level created')),
     );
 
-    if (!_isEditing) widget.onCreated?.call(level.id);
+    if (!_isEditing) widget.onCreated?.call(savedId);
   }
 
   Future<void> _delete() async {
@@ -310,8 +353,20 @@ class _LevelFormState extends ConsumerState<LevelForm> {
               children: [
                 InlineImagePicker(
                   currentAppPath: _assetImage,
-                  defaultDirectory: 'images/book_${widget.level?.bookId ?? widget.bookId ?? 0}/',
+                  defaultDirectory: _imageDirectory,
                   targetFileName: 'level_${_idController.text}',
+                  // A new level's image is named after its id: claim it first.
+                  resolveUploadTarget: _isEditing
+                      ? null
+                      : () async {
+                          final id = await claimCreateId();
+                          return id == null
+                              ? null
+                              : (
+                                  directory: _imageDirectory,
+                                  fileName: 'level_$id',
+                                );
+                        },
                   onPathChanged: (newPath) {
                     setState(() => _assetImage = newPath);
                     // Also update ContentState immediately if editing.
@@ -363,7 +418,7 @@ class _LevelFormState extends ConsumerState<LevelForm> {
             ),
             const SizedBox(height: 24),
             FilledButton.icon(
-              onPressed: _save,
+              onPressed: isSaving ? null : _save,
               icon: const Icon(Icons.save),
               label: Text(_isEditing ? 'Update Level' : 'Create Level'),
             ),

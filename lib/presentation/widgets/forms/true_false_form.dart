@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/validation_rules.dart';
 import '../../../data/models/question_model.dart';
 import 'question_draft_controller.dart';
+import 'form_field_sync.dart';
 
 /// Form for creating/editing a true/false question.
 ///
@@ -64,21 +65,32 @@ class _TrueFalseFormState extends State<TrueFalseForm> {
       widget.draftController?.register(_buildDraftQuestion);
     }
     final next = widget.question;
-    if (next != null && next != oldWidget.question) {
+    final prev = oldWidget.question;
+    if (next != null && next != prev) {
+      // Only fields the model changed and the user left alone follow it; a
+      // different question (the explorer keys question forms by index, so a
+      // reorder can hand this form another question) resets every field.
+      final same = prev != null && prev.id == next.id;
       _isSyncingFromWidget = true;
-      if (_questionTextController.text != next.questionText) {
-        _questionTextController.text = next.questionText;
-      }
-      final nextExp = next.explanation ?? '';
-      if (_explanationController.text != nextExp) {
-        _explanationController.text = nextExp;
-      }
-      final nextOpt = (next.correctOption == 'B') ? 'B' : 'A';
-      if (_correctOption != nextOpt) {
-        _correctOption = nextOpt;
+      syncTextFromModel(_questionTextController,
+          previous: prev?.questionText ?? '', next: next.questionText, sameRecord: same);
+      syncTextFromModel(_explanationController,
+          previous: prev?.explanation ?? '', next: next.explanation ?? '', sameRecord: same);
+      String option(String? raw) => raw == 'B' ? 'B' : 'A';
+      final correct = syncValueFromModel(
+          current: _correctOption,
+          previous: option(prev?.correctOption),
+          next: option(next.correctOption),
+          sameRecord: same);
+      if (correct != _correctOption) {
+        _correctOption = correct;
         _externalSyncRevision++;
       }
       _isSyncingFromWidget = false;
+      // The draft is now compared against the new model.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _notifyDraftChanged();
+      });
     }
   }
 

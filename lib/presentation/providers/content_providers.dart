@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/book_model.dart';
@@ -32,8 +33,18 @@ class ContentNotifier extends StateNotifier<ContentState> {
   /// Callers keep the parsed state as the saved baseline, so the files whose
   /// questions were numbered show up as unsaved and auto-save writes the ids
   /// back to disk.
-  void importContent(ContentState newState) {
-    final numbered = _withQuestionIds(newState);
+  ///
+  /// [firstNewQuestionId] is the first of a range reserved on the server for
+  /// those questions (see [missingQuestionIdCount]); numbering starts there
+  /// unless the state's own counters are already higher.
+  void importContent(ContentState newState, {int? firstNewQuestionId}) {
+    if (firstNewQuestionId != null) {
+      // The reserved range is consumed by this numbering.
+      final count = missingQuestionIdCount(newState);
+      _reserved[IdKind.question]!.removeAll(
+          [for (var i = 0; i < count; i++) firstNewQuestionId + i]);
+    }
+    final numbered = _withQuestionIds(newState, firstNewQuestionId);
     final used = numbered.usedIds;
     _initialUsedIds = (_initialUsedIds ?? IdCounters.zero).atLeast(used);
     state = numbered.copyWith(
@@ -45,12 +56,24 @@ class ContentNotifier extends StateNotifier<ContentState> {
   // Series CRUD
   // ---------------------------------------------------------------------------
 
-  void addSeries(SeriesModel series) {
-    if (state.series.any((s) => s.id == series.id)) return;
+  /// Adds [series] and returns the id it was stored under.
+  ///
+  /// The series keeps its id only when that id is unused and either above
+  /// the highest one ever issued or reserved through [acceptReservedIds].
+  /// Any other id (in use, or at or below the counters because a create form
+  /// opened before they rose, the server counters were merged, a second tab
+  /// issued it) is replaced by [nextSeriesId]. Callers navigate to the
+  /// returned id. An id is never handed out twice, not even one whose series
+  /// was deleted.
+  int addSeries(SeriesModel series) {
+    final inUse = state.series.any((s) => s.id == series.id);
+    final id = _keepOrNext(IdKind.series, series.id, inUse: inUse);
+    final added = id == series.id ? series : series.copyWith(id: id);
     state = state.copyWith(
-      series: [...state.series, series],
-      idCounters: state.idCounters.atLeast(IdCounters(series: series.id)),
+      series: [...state.series, added],
+      idCounters: state.idCounters.atLeast(IdCounters(series: id)),
     );
+    return id;
   }
 
   void updateSeries(SeriesModel updated) {
@@ -104,15 +127,35 @@ class ContentNotifier extends StateNotifier<ContentState> {
   // Book CRUD
   // ---------------------------------------------------------------------------
 
-  void addBook(BookModel book) {
-    if (state.books.any((b) => b.id == book.id)) return;
+  /// Adds [book] and returns the id it was stored under (same id rule as
+  /// [addSeries]).
+  ///
+  /// When the id is replaced and the content file still follows the
+  /// `book_<id>.json` default, or another book already uses it, the file
+  /// becomes `book_<new id>.json` so the new book never shares a file with
+  /// an existing (or deleted) book.
+  int addBook(BookModel book) {
+    final inUse = state.books.any((b) => b.id == book.id);
+    final id = _keepOrNext(IdKind.book, book.id, inUse: inUse);
+    var added = book;
+    if (id != book.id) {
+      final fileTaken =
+          state.books.any((b) => b.contentFile == book.contentFile);
+      added = book.copyWith(
+        id: id,
+        contentFile: fileTaken || book.contentFile == 'book_${book.id}.json'
+            ? 'book_$id.json'
+            : book.contentFile,
+      );
+    }
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
-    updatedMap.putIfAbsent(book.contentFile, () => const []);
+    updatedMap.putIfAbsent(added.contentFile, () => const []);
     state = state.copyWith(
-      books: [...state.books, book],
+      books: [...state.books, added],
       contentFiles: updatedMap,
-      idCounters: state.idCounters.atLeast(IdCounters(book: book.id)),
+      idCounters: state.idCounters.atLeast(IdCounters(book: id)),
     );
+    return id;
   }
 
   void updateBook(BookModel updated) {
@@ -207,24 +250,28 @@ class ContentNotifier extends StateNotifier<ContentState> {
     return maxId;
   }
 
-  /// Adds a level to the specified content file's level list.
-  void addLevel(String contentFile, LevelModel level) {
+  /// Adds a level to the specified content file's level list and returns the
+  /// id it was stored under (same id rule as [addSeries]; level ids are unique
+  /// across all books, so an id used in any file is replaced).
+  int addLevel(String contentFile, LevelModel level) {
     final idTaken = state.contentFiles.values
         .expand((levels) => levels)
         .any((l) => l.id == level.id);
-    if (idTaken) return;
+    final id = _keepOrNext(IdKind.level, level.id, inUse: idTaken);
+    final added = id == level.id ? level : level.copyWith(id: id);
     final currentLevels = state.contentFiles[contentFile] ?? [];
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
-    updatedMap[contentFile] = [...currentLevels, level];
+    updatedMap[contentFile] = [...currentLevels, added];
     state = state.copyWith(
       contentFiles: updatedMap,
       idCounters: state.idCounters.atLeast(
         IdCounters(
-          level: level.id,
-          question: _maxQuestionIdIn(level.questions),
+          level: id,
+          question: _maxQuestionIdIn(added.questions),
         ),
       ),
     );
+    return id;
   }
 
   /// Updates a level by ID within the specified content file.
@@ -303,15 +350,23 @@ class ContentNotifier extends StateNotifier<ContentState> {
   // Question CRUD
   // ---------------------------------------------------------------------------
 
-  /// Adds a question to a level's question list within the specified content file.
+  /// Adds a question to a level's question list within the specified content
+  /// file and returns the id it was stored under.
   ///
-  /// The question always gets a fresh [nextQuestionId]: an id it carries
-  /// (e.g. bulk JSON pasted from an older export) may belong to a deleted
-  /// question whose user data the mobile app still holds.
-  void addQuestion(String contentFile, int levelId, QuestionModel question) {
+  /// The question keeps its id only when that id was reserved through
+  /// [acceptReservedIds] (and is not in use); otherwise it gets a fresh
+  /// [nextQuestionId]: an id it carries (e.g. bulk JSON pasted from an older
+  /// export) may belong to a deleted question whose user data the mobile app
+  /// still holds.
+  int? addQuestion(String contentFile, int levelId, QuestionModel question) {
     final currentLevels = state.contentFiles[contentFile];
-    if (currentLevels == null) return;
-    final assignedId = nextQuestionId;
+    if (currentLevels == null) return null;
+    final carried = question.id;
+    final assignedId = carried != null &&
+            !_questionIdInUse(carried) &&
+            _reserved[IdKind.question]!.remove(carried)
+        ? carried
+        : nextQuestionId;
     question = question.copyWith(id: assignedId);
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
     updatedMap[contentFile] = currentLevels.map((l) {
@@ -324,7 +379,13 @@ class ContentNotifier extends StateNotifier<ContentState> {
       contentFiles: updatedMap,
       idCounters: state.idCounters.atLeast(IdCounters(question: assignedId)),
     );
+    return assignedId;
   }
+
+  bool _questionIdInUse(int id) => state.contentFiles.values
+      .expand((levels) => levels)
+      .expand((level) => level.questions)
+      .any((q) => q.id == id);
 
   /// Updates a question at the specified index within a level.
   ///
@@ -481,6 +542,58 @@ class ContentNotifier extends StateNotifier<ContentState> {
     state = state.copyWith(idCounters: merged);
   }
 
+  /// Ids reserved on the server for this session and not committed yet (see
+  /// [acceptReservedIds]).
+  final Map<IdKind, Set<int>> _reserved = {
+    for (final kind in IdKind.values) kind: <int>{},
+  };
+
+  /// Records ids [first]..[first]+[count]-1 of [kind] as reserved for this
+  /// session and raises the counters to the last of them.
+  ///
+  /// The server-side reservation (a conditional write of the raised counters)
+  /// is done by `ServerIdCountersSync`; this makes the add* methods accept
+  /// the reserved ids although they sit at or below the counters.
+  void acceptReservedIds(IdKind kind, int first, [int count = 1]) {
+    if (count < 1) return;
+    _reserved[kind]!.addAll([for (var i = 0; i < count; i++) first + i]);
+    mergeIdCounters(IdCounters.only(kind, first + count - 1));
+  }
+
+  /// How many questions in [s] have no id yet ([importContent] numbers them).
+  static int missingQuestionIdCount(ContentState s) => s.contentFiles.values
+      .expand((levels) => levels)
+      .expand((level) => level.questions)
+      .where((q) => q.id == null)
+      .length;
+
+  /// Whether an entity of [kind] with [id] exists in the state.
+  bool isIdInUse(IdKind kind, int id) => switch (kind) {
+        IdKind.series => state.series.any((s) => s.id == id),
+        IdKind.book => state.books.any((b) => b.id == id),
+        IdKind.level => state.contentFiles.values
+            .expand((levels) => levels)
+            .any((l) => l.id == id),
+        IdKind.question => _questionIdInUse(id),
+      };
+
+  /// Whether [id] is reserved for this session and not committed yet.
+  bool holdsReservation(IdKind kind, int id) => _reserved[kind]!.contains(id);
+
+  /// The next id for [kind]: one above the highest ever issued.
+  int nextIdFor(IdKind kind) => _issued.of(kind) + 1;
+
+  /// [requested] when it is unused and either above the issued counter or
+  /// reserved for this session (the reservation is consumed); otherwise the
+  /// next fresh id.
+  int _keepOrNext(IdKind kind, int requested, {required bool inUse}) {
+    if (!inUse &&
+        (requested > _issued.of(kind) || _reserved[kind]!.remove(requested))) {
+      return requested;
+    }
+    return nextIdFor(kind);
+  }
+
   /// Highest issued ids, including any present in an unmutated constructor state.
   IdCounters get _issued => state.idCounters.atLeast(_floorIds);
 
@@ -496,14 +609,11 @@ class ContentNotifier extends StateNotifier<ContentState> {
 
   /// Gives every question that has no id the next free one, walking files in
   /// key order so the numbering is deterministic.
-  static ContentState _withQuestionIds(ContentState s) {
-    final hasMissing = s.contentFiles.values
-        .expand((levels) => levels)
-        .expand((level) => level.questions)
-        .any((q) => q.id == null);
-    if (!hasMissing) return s;
+  static ContentState _withQuestionIds(ContentState s, [int? firstId]) {
+    if (missingQuestionIdCount(s) == 0) return s;
 
-    var next = s.idCounters.atLeast(s.usedIds).question + 1;
+    final floor = s.idCounters.atLeast(s.usedIds).question + 1;
+    var next = firstId != null && firstId > floor ? firstId : floor;
     final numbered = <String, List<LevelModel>>{};
     for (final name in s.contentFiles.keys.toList()..sort()) {
       numbered[name] = [
@@ -535,21 +645,40 @@ final contentStateProvider =
   (ref) => ContentNotifier(),
 );
 
+/// A list compared element by element, so a `select` on it only fires when
+/// the selected items really changed.
+class _ItemsKey<T> {
+  const _ItemsKey(this.items);
+  final List<T> items;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ItemsKey<T> && listEquals(other.items, items);
+
+  @override
+  int get hashCode => Object.hashAll(items);
+}
+
+// The sorted list providers below select only the slice they show. Watching
+// the whole content state handed out a fresh list on every edit anywhere, and
+// the content tree rebuilt completely on each one.
+
 /// Derived provider returning all series sorted by sortOrder.
 final allSeriesProvider = Provider<List<SeriesModel>>((ref) {
-  final state = ref.watch(contentStateProvider);
-  final sorted = List<SeriesModel>.from(state.series)
+  final series = ref.watch(contentStateProvider.select((s) => s.series));
+  return List<SeriesModel>.from(series)
     ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-  return sorted;
 });
 
 /// Derived provider returning books for a specific series, sorted by bookOrder.
 final booksForSeriesProvider =
     Provider.family<List<BookModel>, int>((ref, seriesId) {
-  final state = ref.watch(contentStateProvider);
-  final filtered = state.books.where((b) => b.seriesId == seriesId).toList()
+  final books = ref.watch(contentStateProvider.select((s) => _ItemsKey([
+        for (final b in s.books)
+          if (b.seriesId == seriesId) b,
+      ])));
+  return List<BookModel>.from(books.items)
     ..sort((a, b) => a.bookOrder.compareTo(b.bookOrder));
-  return filtered;
 });
 
 /// Books a reward may unlock: those without a reward yet, plus
@@ -571,9 +700,8 @@ List<BookModel> booksAvailableForReward(
 /// Derived provider returning levels for a content file, sorted by levelOrder.
 final levelsForBookProvider =
     Provider.family<List<LevelModel>, String>((ref, contentFile) {
-  final state = ref.watch(contentStateProvider);
-  final levels = state.contentFiles[contentFile] ?? [];
-  final sorted = List<LevelModel>.from(levels)
+  final levels = ref.watch(contentStateProvider
+      .select((s) => s.contentFiles[contentFile] ?? const <LevelModel>[]));
+  return List<LevelModel>.from(levels)
     ..sort((a, b) => a.levelOrder.compareTo(b.levelOrder));
-  return sorted;
 });

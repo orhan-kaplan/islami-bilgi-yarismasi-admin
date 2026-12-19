@@ -129,43 +129,65 @@ class ZipImporter {
   ///
   /// Returns a tuple of `(ContentState, List<ImportIssue>)`.
   (ContentState, List<ImportIssue>) importZip(Uint8List zipBytes) {
+    final decoded = _decodeArchive(zipBytes);
+    if (decoded.error != null) {
+      return (ContentState.empty(), [decoded.error!]);
+    }
+    return _importFileMap(decoded.files!);
+  }
+
+  /// Decodes [zipBytes] into a map of normalized file name → bytes.
+  ///
+  /// Paths are normalized by stripping the `data/` / `assets/data/` prefixes
+  /// so files are found regardless of how the ZIP was created. Returns an
+  /// error issue instead when the bytes are not a ZIP archive.
+  ({Map<String, Uint8List>? files, ImportIssue? error}) _decodeArchive(
+      Uint8List zipBytes) {
     final Archive archive;
     try {
       archive = ZipDecoder().decodeBytes(zipBytes);
     } catch (e) {
       return (
-        ContentState.empty(),
-        [
-          ImportIssue(
-            fileName: 'archive',
-            message: 'The uploaded file is not a valid ZIP archive: $e',
-            severity: ImportIssueSeverity.error,
-          ),
-        ],
+        files: null,
+        error: ImportIssue(
+          fileName: 'archive',
+          message: 'The uploaded file is not a valid ZIP archive: $e',
+          severity: ImportIssueSeverity.error,
+        ),
       );
     }
 
-    // Build a map of filename → file content bytes
-    // Normalize paths: strip common prefixes like "data/", "assets/data/" so
-    // that files are found regardless of how the ZIP was created.
-    final Map<String, Uint8List> fileMap = {};
+    final fileMap = <String, Uint8List>{};
     for (final file in archive.files) {
-      if (file.isFile) {
-        String name = file.name;
-        // Skip macOS resource fork files
-        if (name.startsWith('__MACOSX')) continue;
-        // Strip known prefixes to normalize paths
-        if (name.startsWith('assets/data/')) {
-          name = name.substring('assets/data/'.length);
-        } else if (name.startsWith('data/')) {
-          name = name.substring('data/'.length);
-        }
-        if (name.isNotEmpty) {
-          fileMap[name] = file.content;
-        }
+      if (!file.isFile) continue;
+      var name = file.name;
+      // Skip macOS resource fork files
+      if (name.startsWith('__MACOSX')) continue;
+      if (name.startsWith('assets/data/')) {
+        name = name.substring('assets/data/'.length);
+      } else if (name.startsWith('data/')) {
+        name = name.substring('data/'.length);
+      }
+      if (name.isNotEmpty) {
+        fileMap[name] = file.content;
       }
     }
+    return (files: fileMap, error: null);
+  }
 
+  /// Whether [name] (the part after `content/`) is a plain file name.
+  ///
+  /// Content file names become `data/content/<name>` on the server and keys
+  /// of `books.json`'s `content_file`; a separator or `..` would address a
+  /// different file than the one listed.
+  static bool isPlainContentFileName(String name) =>
+      name.isNotEmpty &&
+      !name.contains('/') &&
+      !name.contains(r'\') &&
+      !name.contains('..');
+
+  (ContentState, List<ImportIssue>) _importFileMap(
+      Map<String, Uint8List> fileMap) {
     final issues = <ImportIssue>[];
 
     // Parse top-level files
@@ -184,8 +206,10 @@ class ZipImporter {
     // "dosya bulunamadı" uyarılarıyla geçmek, boş bir state'in diske yazılması
     // demek; import'u bloklamak gerekir.
     final recognizedAny = expectedFiles.any(fileMap.containsKey) ||
-        fileMap.keys
-            .any((k) => k.startsWith('content/') && k.endsWith('.json'));
+        fileMap.keys.any((k) =>
+            k.startsWith('content/') &&
+            k.endsWith('.json') &&
+            isPlainContentFileName(k.substring('content/'.length)));
     if (fileMap.isNotEmpty && !recognizedAny) {
       issues.add(ImportIssue(
         fileName: 'archive',
@@ -282,6 +306,15 @@ class ZipImporter {
       if (entry.key.startsWith('content/') && entry.key.endsWith('.json')) {
         // Extract just the filename without the content/ prefix
         final fileName = entry.key.substring('content/'.length);
+        if (!isPlainContentFileName(fileName)) {
+          issues.add(ImportIssue(
+            fileName: entry.key,
+            message: 'Skipped: content file names must not contain "/", '
+                '"\\" or ".." — only content/<name>.json is imported',
+            severity: ImportIssueSeverity.warning,
+          ));
+          continue;
+        }
         try {
           final jsonString = utf8.decode(entry.value);
           final levels = _parser.parseContentFile(jsonString);
@@ -313,30 +346,17 @@ class ZipImporter {
   /// Missing sidecars are warnings; existing in-memory extras must be left
   /// unchanged by the caller when the corresponding field is null.
   ZipImportBundle importAll(Uint8List zipBytes) {
-    final (content, issues) = importZip(zipBytes);
+    // Decoded once and shared by the content and sidecar parsing.
+    final decoded = _decodeArchive(zipBytes);
+    if (decoded.error != null) {
+      return ZipImportBundle(
+        content: ContentState.empty(),
+        issues: [decoded.error!],
+      );
+    }
+    final fileMap = decoded.files!;
+    final (content, issues) = _importFileMap(fileMap);
     final extraIssues = List<ImportIssue>.from(issues);
-
-    final Archive archive;
-    try {
-      archive = ZipDecoder().decodeBytes(zipBytes);
-    } catch (_) {
-      return ZipImportBundle(content: content, issues: extraIssues);
-    }
-
-    final fileMap = <String, Uint8List>{};
-    for (final file in archive.files) {
-      if (!file.isFile) continue;
-      String name = file.name;
-      if (name.startsWith('__MACOSX')) continue;
-      if (name.startsWith('assets/data/')) {
-        name = name.substring('assets/data/'.length);
-      } else if (name.startsWith('data/')) {
-        name = name.substring('data/'.length);
-      }
-      if (name.isNotEmpty) {
-        fileMap[name] = file.content;
-      }
-    }
 
     FeedbackContentState? feedback;
     GameConfigState? gameConfig;
@@ -502,7 +522,8 @@ class ZipImporter {
             severity: ImportIssueSeverity.error,
           ));
         }
-      } else if (RegExp(r'^book_.*\.json$').hasMatch(fileName)) {
+      } else if (RegExp(r'^book_.*\.json$').hasMatch(fileName) &&
+          isPlainContentFileName(fileName)) {
         try {
           final jsonString = utf8.decode(bytes);
           final levels = _parser.parseContentFile(jsonString);

@@ -46,7 +46,7 @@ Kullanıcı arayüzü, state yönetimi ve navigasyon.
 
 | Dizin | İçerik |
 |-------|--------|
-| `providers/` | Riverpod provider tanımları: `content_providers.dart`, `validation_providers.dart`, `dashboard_providers.dart`, `history_providers.dart`, `search_providers.dart`, `asset_server_providers.dart`, `connectivity_providers.dart`, `auto_load_providers.dart`, `auto_save_providers.dart`, `asset_providers.dart`, `feedback_content_providers.dart`, `feedback_auto_save_providers.dart`, `game_config_providers.dart`, `game_config_auto_save_providers.dart`, `changelog_provider.dart`, `duplicate_check_provider.dart` |
+| `providers/` | Riverpod provider tanımları: `content_providers.dart`, `validation_providers.dart`, `dashboard_providers.dart`, `history_providers.dart`, `search_providers.dart`, `asset_server_providers.dart`, `connectivity_providers.dart`, `auto_load_providers.dart`, `auto_save_providers.dart`, `save_failure_providers.dart`, `id_counters_sync_providers.dart`, `asset_list_providers.dart`, `asset_providers.dart`, `feedback_content_providers.dart`, `feedback_auto_save_providers.dart`, `game_config_providers.dart`, `game_config_auto_save_providers.dart`, `changelog_provider.dart`, `duplicate_check_provider.dart` |
 | `screens/` | Ekran widget'ları (özellik bazlı alt dizinler): `dashboard/`, `explorer/`, `rewards/`, `hadiths/`, `assets/`, `feedback/`, `game_config/`, `validation/` |
 | `widgets/` | Paylaşılan widget'lar: `tree/`, `forms/` (InlineImagePicker dahil), `preview/` (telefon mockup içinde dashboard/hadis/ödül/soru/geri bildirim önizlemeleri), `shared/`, `shortcuts/` |
 | `router/` | `go_router` yapılandırması ve `AppShell` (NavigationRail) |
@@ -86,7 +86,8 @@ core ← data ← presentation
 2. Server bağlantısı kurulur → autoLoadProvider tetiklenir
 3. GET /api/health → Server durumu doğrulanır
 4. GET /api/files/data/series.json, books.json, rewards.json, hadiths.json → Fetch
-   (+ opsiyonel data/id_counters.json; 404 ise sayaçlar içerikteki ID'lerden türetilir ve auto-save dosyayı yazar)
+   (+ opsiyonel data/id_counters.json; 404 ise sayaçlar içerikteki ID'lerden türetilir ve auto-save dosyayı yazar;
+   bağlıyken `ServerIdCountersSync` sunucu sayaçlarını ETag ile okuyup birleştirir)
 5. GET /api/list/data/content → Content dosyaları listelenir
 6. GET /api/files/data/content/{file} → Her content dosyası fetch edilir
 7. JsonParser → Tüm veriler parse edilir
@@ -103,8 +104,22 @@ core ← data ← presentation
 3. Her dosya için 2 saniyelik debounce timer başlar
 4. Timer dolduğunda → isSaveAllowedForFile() ile validasyon kontrolü
 5. ERROR-level issue yoksa → JsonSerializer ile serialize → PUT /api/files/{path}
+   (aynı yol için aynı anda tek yazma; çalışan yazma varken istenen bir sonrakini bekler ve en güncel state'i yazar.
+   `data/id_counters.json` koşullu yazılır: `If-Match`, 412/409'da yeniden oku + max-merge + tekrar dene)
 6. Başarılı kayıt → `mergeSavedFileIntoBaseline()` ile yalnızca o dosyanın dilimi `savedBaselineProvider`'a işlenir
 7. Diğer dosyalarda kayıt edilmemiş değişiklik varsa `isDirtyProvider` true kalır
+8. Başarısız kayıt → dosya bekleyen/bloklu kalır, son hata (durum + mesaj) `saveFailuresProvider`'a yazılır ve
+   AppShell'deki kırmızı noktanın tooltip'inde gösterilir; 403/409/415 yeni bir düzenleme ya da manuel kayıt olmadan tekrar denenmez
+9. Kaldırılan kitabın content dosyası (DELETE) ancak `books.json` başarıyla yazıldıktan sonra silinir
+
+### ID Rezervasyonu (bağlıyken)
+```
+1. Yeni seri/kitap/level/soru ID'si gerektiğinde ServerIdCountersSync.reserveIds(IdKind, count)
+2. Sunucu sayaçları (en fazla 10 sn eski olmayan) okunup yerel sayaçlarla max-merge edilir
+3. Yükseltilmiş sayaçlar PUT + If-Match (dosya yoksa POST) ile yazılır; 412/409 → yeniden oku, sonraki aralığı dene
+4. Yazma başarılıysa ContentNotifier.acceptReservedIds → add* o ID'yi sayacın altında olsa da kabul eder
+Bağlı değilken (ZIP modu) yerel sayaçlar kullanılır.
+```
 ```
 
 ### Export Akışı (ZIP — Fallback)
@@ -116,7 +131,8 @@ core ← data ← presentation
 4. Error yoksa → JsonSerializer ile tüm modeller JSON'a dönüştürülür
 5. Archive paketi ile ZIP oluşturulur
 6. downloadFile() → Tarayıcı indirme tetiklenir
-7. savedBaselineProvider → Export edilen state baseline olarak kaydedilir
+7. savedBaselineProvider → Export edilen state yalnızca sunucu bağlı DEĞİLKEN baseline olur (ZIP indirmesi sunucuya yazmaz; Ctrl/Cmd+E ve dashboard butonu aynı `exportZipDownload` yardımcısını kullanır)
+   feedback.json / game_config.json yalnızca yüklenmişse ZIP'e girer
 ```
 
 ### State Yönetimi Akışı
@@ -154,7 +170,7 @@ server/
 │   ├── asset_server.dart    ← Barrel export
 │   └── src/
 │       ├── server_app.dart  ← Pipeline: CORS → Path Security → Extension Guard → Router
-│       ├── handlers/        ← health, file, list, folder, pubspec_sync, preview endpoint'leri
+│       ├── handlers/        ← health, file, list, folder, code_references, pubspec_sync, preview endpoint'leri
 │       ├── middleware/      ← cors, path_security, extension_guard
 │       ├── models/          ← preview_data.dart (PreviewData payload)
 │       └── utils/           ← mime_types
@@ -167,19 +183,23 @@ server/
 cd server && dart run bin/server.dart --assets-root ../assets
 ```
 
+### ETag ve Koşullu Yazma
+
+ETag `"<boyut>-<mtime µs hex>-<yazma sayısı>"` biçimindedir ve dosya okunmadan `stat`'tan üretilir; yazma sayısı bu sunucu sürecinin o yola yaptığı yazma adedidir (mtime çözünürlüğü kaba dosya sistemlerinde aynı boyutlu iki yazma aynı etiketi paylaşmasın diye). `GET` 304'ü gövdeyi okumadan yanıtlar. Admin aracı çok sekmeli yazılan `data/id_counters.json` için `If-Match` kullanır. CORS ara katmanı `If-Match` / `If-None-Match` istek başlıklarına izin verir ve `ETag`'i tarayıcı koduna açar; origin/host koruması değişmemiştir. Yol ara katmanı `validatePathAsync` kullanır (kurallar `validatePath` ile aynı, senkron IO olay döngüsünü bloklamaz); `%zz` gibi decode edilemeyen kaçışlar artık reddedilir.
+
 ### Endpoint'ler
 | Method | Path | Açıklama |
 |--------|------|----------|
 | GET | `/api/health` | Server durumu |
-| GET | `/api/files/{path}` | Dosya oku |
-| PUT | `/api/files/{path}` | Dosya üzerine yaz — atomik: önce aynı dizinde geçici dosyaya yazılır, sonra hedefin üzerine `rename` edilir; yarıda kesilen yazma kesik JSON bırakmaz (POST ve `/api/sync-pubspec` de aynı yolu kullanır) |
-| POST | `/api/files/{path}` | Yeni dosya oluştur |
-| DELETE | `/api/files/{path}` | Dosya sil |
+| GET | `/api/files/{path}` | Dosya oku; `ETag` döner, `If-None-Match` eşleşirse gövde okunmadan `304` |
+| PUT | `/api/files/{path}` | Dosya üzerine yaz — atomik: önce aynı dizinde geçici dosyaya yazılır, sonra hedefin üzerine `rename` edilir; yarıda kesilen yazma kesik JSON bırakmaz (POST ve `/api/sync-pubspec` de aynı yolu kullanır). `If-Match` başlığı yol kilidinin içinde denetlenir; uyuşmazlık, zayıf etiket (`W/`) ya da dosyanın yokluğu `412`, başlık yoksa koşulsuz yazar. Yanıt yeni `ETag`'i taşır |
+| POST | `/api/files/{path}` | Yeni dosya oluştur; yanıt `ETag` taşır |
+| DELETE | `/api/files/{path}` | Dosya sil; `If-Match` PUT'taki gibi (412) |
 | GET | `/api/list/{path}` | Dizin listele |
 | POST | `/api/folders/{path}` | Klasör oluştur |
-| GET | `/api/code-references/{path}` | Mobil app'in `lib/**/*.dart` ve `pubspec.yaml` dosyalarında `{path}` asset'ini kullanan satırlar (`{"references": [{"file", "line"}]}`); salt okunur arama, asset silme koruması kullanır |
+| GET | `/api/code-references/{path}` | Mobil app'in `lib/**/*.dart` ve `pubspec.yaml` dosyalarında `{path}` asset'ini kullanan satırlar (`{"references": [{"file", "line"}]}`); salt okunur arama, asset silme koruması kullanır; taranan dosya satırları yola göre önbelleğe alınır, dosyanın mtime'ı veya boyutu değişince yeniden okunur |
 | POST | `/api/sync-pubspec` | Mobil app'in `pubspec.yaml`'ını her `images/` alt dizinini kaydedecek şekilde yeniden yazar (klasör oluşturulduğunda admin tetikler) |
-| POST | `/api/preview` | Admin'den cihaz önizleme payload'ı (`PreviewData`) gönderir |
+| POST | `/api/preview` | Admin'den cihaz önizleme payload'ı (`PreviewData`) gönderir; gövde en fazla 256 KB, aşılırsa `413` |
 | GET | `/api/preview` | Mobil app (debug/profile'da, 3sn'de bir) bekleyen önizlemeyi çeker |
 
 ## Giriş Noktası (`main.dart`)

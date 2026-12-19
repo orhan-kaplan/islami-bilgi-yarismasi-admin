@@ -25,7 +25,10 @@ lib/presentation/providers/
 ├── game_config_providers.dart
 ├── game_config_auto_save_providers.dart
 ├── auto_save_providers.dart    ← Debounced auto-save controller
-├── asset_providers.dart        ← Asset dizin listeleme
+├── save_failure_providers.dart ← Dosya başına son kayıt hatası (durum + mesaj)
+├── id_counters_sync_providers.dart ← Sunucudaki id_counters.json ile birleştirme + ID rezervasyonu
+├── asset_list_providers.dart   ← Asset dizin listeleme (assetListProvider)
+├── asset_providers.dart        ← Ses oynatıcı (+ asset_list_providers'ı yeniden export eder)
 ├── changelog_provider.dart     ← Baseline ↔ mevcut state farkı (Değişiklikler dialogu)
 └── duplicate_check_provider.dart ← Soru metni tekrar tespiti (form uyarı banner'ı)
 ```
@@ -39,10 +42,10 @@ contentStateProvider (StateNotifierProvider)
     ├── levelsForBookProvider(contentFile)
     ├── totalCountsProvider
     ├── isDirtyProvider (← savedBaselineProvider)
-    ├── searchResultProvider (← searchQueryProvider)
+    ├── searchResultProvider (← debouncedSearchQueryProvider ← searchQueryProvider)
     ├── changelogProvider (← savedBaselineProvider)
     ├── duplicateCheckProvider(params)
-    └── validationResultsProvider (← gameConfigProvider.quiz.lives)
+    └── validationResultsProvider (← validationLivesProvider ← gameConfigProvider.quiz.lives)
             └── allValidationResultsProvider (← + missingAssetValidationProvider)
                     ├── validationErrorsProvider
                     ├── validationWarningsProvider
@@ -77,20 +80,20 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 
 | Kategori | Metot | Açıklama |
 |----------|-------|----------|
-| Import | `importContent(ContentState)` | Tüm state'i değiştirir; ID'si olmayan sorulara sayacın üstünden ID verir (dosya adı sırasıyla). Çağıran parse edilmiş ham state'i baseline yapar, böylece numaralanan dosyalar kaydedilmemiş görünür ve auto-save ID'leri diske yazar |
-| Series | `addSeries(SeriesModel)` | Yeni seri ekler |
+| Import | `importContent(ContentState, {int? firstNewQuestionId})` | Tüm state'i değiştirir; ID'si olmayan sorulara sayacın üstünden ID verir (dosya adı sırasıyla). `firstNewQuestionId` sunucuda rezerve edilmiş bir aralığın ilkidir (bkz. `ServerIdCountersSync`): numaralama oradan başlar, sayaç daha yüksekse sayaçtan. Çağıran parse edilmiş ham state'i baseline yapar, böylece numaralanan dosyalar kaydedilmemiş görünür ve auto-save ID'leri diske yazar |
+| Series | `addSeries(SeriesModel)` → `int` | Yeni seri ekler ve kaydedildiği ID'yi döndürür (çağıran bu ID'ye gider). Model ID'si kullanımda değilse ve ya verilmiş en yüksek ID'nin üstündeyse ya da `acceptReservedIds` ile rezerve edildiyse korunur; aksi halde `nextSeriesId` atanır (form açıldıktan sonra sayaç yükselmiş, başka sekme aynı ID'yi vermiş olabilir) |
 | Series | `updateSeries(SeriesModel)` | Seriyi günceller |
 | Series | `deleteSeries(int)` → `bool` | Siler (kitabı varsa bloklanır) |
 | Series | `reorderSeries(List<int>)` | Sıralama günceller |
-| Book | `addBook(BookModel)` | Yeni kitap ekler |
+| Book | `addBook(BookModel)` → `int` | Yeni kitap ekler; ID kuralı `addSeries` ile aynıdır. ID değişirse ve `content_file` hâlâ `book_<id>.json` varsayılanıysa (ya da dosyayı başka bir kitap kullanıyorsa) dosya `book_<yeni id>.json` olur |
 | Book | `updateBook(BookModel)` | Kitabı günceller |
 | Book | `deleteBook(int)` → `bool` | Siler (level'ı varsa **veya** bir ödül onu açıyorsa bloklanır) |
 | Book | `reorderBooks(int, List<int>)` | Seri içi sıralama |
-| Level | `addLevel(String, LevelModel)` | Yeni level ekler |
+| Level | `addLevel(String, LevelModel)` → `int` | Yeni level ekler; level ID'leri tüm kitaplarda tekil olduğundan herhangi bir dosyada kullanımdaki ID değiştirilir (kural `addSeries` ile aynı) |
 | Level | `updateLevel(String, LevelModel)` | Level'ı günceller |
 | Level | `deleteLevel(String, int)` | Level ve sorularını siler, kalanları 1..N yeniden numaralar (`level_order` boşluğu error olur ve dosyanın kaydını bloklardı) |
 | Level | `reorderLevels(String, List<int>)` | Level sıralaması |
-| Question | `addQuestion(String, int, QuestionModel)` | Yeni soru ekler; taşıdığı ID ne olursa olsun her zaman taze `nextQuestionId` atanır (eski bir export'tan yapıştırılan ID silinmiş bir soruya ait olabilir) |
+| Question | `addQuestion(String, int, QuestionModel)` → `int?` | Yeni soru ekler ve ID'sini döndürür (content dosyası yoksa `null`). Taşıdığı ID yalnızca `acceptReservedIds` ile rezerve edilmişse ve kullanımda değilse korunur; aksi halde taze `nextQuestionId` atanır (eski bir export'tan yapıştırılan ID silinmiş bir soruya ait olabilir) |
 | Question | `updateQuestion(String, int, int, QuestionModel)` | Soruyu günceller; slot mevcut ID'sini korur (formlar ID'siz model üretir) |
 | Question | `deleteQuestion(String, int, int)` | Soruyu siler |
 | Reward | `addReward(RewardModel)` | Yeni ödül ekler |
@@ -103,6 +106,11 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 | Auto-ID | `nextBookId` → `int` | Şimdiye kadar verilmiş en yüksek kitap ID + 1 |
 | Auto-ID | `nextLevelId` → `int` | Şimdiye kadar verilmiş en yüksek level ID + 1 |
 | Auto-ID | `nextQuestionId` → `int` | Şimdiye kadar verilmiş en yüksek soru ID + 1 |
+| Auto-ID | `nextIdFor(IdKind)` → `int` | Verilen varlık türü için aynı kural (`next*Id`'lerin türden bağımsız hali) |
+| Rezervasyon | `acceptReservedIds(IdKind, int first, [int count = 1])` | `first`..`first+count-1` ID'lerini bu oturum için rezerve edilmiş kaydeder ve sayacı en sonuncuya yükseltir; `add*` bu ID'leri sayacın altında kalsalar da kabul eder (rezervasyon tüketilir). Sunucu tarafı rezervasyonu `ServerIdCountersSync` yapar |
+| Rezervasyon | `isIdInUse(IdKind, int)` → `bool` | Bu ID'li bir öğe state'te var mı |
+| Rezervasyon | `holdsReservation(IdKind, int)` → `bool` | ID bu oturum için rezerve edilmiş ve henüz commit edilmemiş mi |
+| Yardımcı | `missingQuestionIdCount(ContentState)` (static) → `int` | ID'si olmayan soru sayısı (`importContent`'in numaralayacağı kadar; import öncesi aralık rezervasyonu için) |
 
 `state` setter'ı override edilmiştir: her atamada `idCounters`, önceki sayaçların altına asla düşmeyecek biçimde korunur; `importContent` ve `add*`/`update*` işlemleri yeni ID'leri artımlı (`O(1)`) olarak sayaca işler (ilgisiz metin düzenlemelerinde tüm soru ağacı taranmaz). Sayaçlar yalnızca artar — silinen ya da undo ile geri alınan bir öğenin ID'si bir daha verilmez (ID tekrar verilirse mobil uygulama eski öğenin ilerlemesini/öğrendiklerini yenisine bağlardı). Sayaç değişince `getChangedFiles` `data/id_counters.json`'ı da kaydedilecekler arasına koyar.
 
@@ -114,21 +122,21 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 - **Tip**: `Provider<List<SeriesModel>>`
 - **Dosya**: `content_providers.dart`
 - **Bağımlılık**: `contentStateProvider`
-- **Açıklama**: Tüm serileri `sortOrder`'a göre sıralı döndürür
+- **Açıklama**: Tüm serileri `sortOrder`'a göre sıralı döndürür. Tüm state yerine yalnızca `select((s) => s.series)` dilimini izler
 
 #### `booksForSeriesProvider`
 - **Tip**: `Provider.family<List<BookModel>, int>`
 - **Dosya**: `content_providers.dart`
 - **Parametre**: `seriesId`
 - **Bağımlılık**: `contentStateProvider`
-- **Açıklama**: Belirli bir seriye ait kitapları `bookOrder`'a göre sıralı döndürür
+- **Açıklama**: Belirli bir seriye ait kitapları `bookOrder`'a göre sıralı döndürür. Yalnızca o serinin kitaplarını `select` eder (eleman eleman karşılaştırılan `_ItemsKey` ile); başka bir yerdeki düzenleme ağacı yeniden kurmaz
 
 #### `levelsForBookProvider`
 - **Tip**: `Provider.family<List<LevelModel>, String>`
 - **Dosya**: `content_providers.dart`
 - **Parametre**: `contentFile` (dosya adı)
 - **Bağımlılık**: `contentStateProvider`
-- **Açıklama**: Belirli bir content file'daki level'ları `levelOrder`'a göre sıralı döndürür
+- **Açıklama**: Belirli bir content file'daki level'ları `levelOrder`'a göre sıralı döndürür. Yalnızca `contentFiles[contentFile]` dilimini `select` eder; her düzenlemede tüm içerik ağacının yeniden kurulması engellenir
 
 ---
 
@@ -137,8 +145,13 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 #### `validationResultsProvider`
 - **Tip**: `Provider<List<ValidationIssue>>`
 - **Dosya**: `validation_providers.dart`
-- **Bağımlılık**: `contentStateProvider`, `gameConfigProvider` (yalnızca `select((c) => c.quiz.lives)`)
-- **Açıklama**: `ContentValidator().validateAll(state, lives: lives)` çalıştırır, tüm issue'ları döndürür. `lives` yalnızca "Level shorter than lives" (11.7) uyarısı içindir; sadece o alan izlendiği için ilgisiz game config düzenlemeleri validator'ı yeniden çalıştırmaz. Kural yalnızca uyarı ürettiğinden `lives` değişimi content dosyalarının kaydedilebilirliğini değiştirmez, ama içerik health score'unu değiştirebilir
+- **Bağımlılık**: `contentStateProvider`, `validationLivesProvider`
+- **Açıklama**: `ContentValidator().validateAll(state, lives: lives)` çalıştırır, tüm issue'ları döndürür. `lives` yalnızca "Level shorter than lives" (11.7) uyarısı içindir; `validationLivesProvider` yalnızca `quiz.lives`'ı taşıdığı için ilgisiz game config düzenlemeleri validator'ı yeniden çalıştırmaz. Kural yalnızca uyarı ürettiğinden `lives` değişimi content dosyalarının kaydedilebilirliğini değiştirmez, ama içerik health score'unu değiştirebilir
+
+#### `validationLivesProvider` / `livesFieldEditingProvider`
+- **Tip**: `StateNotifierProvider<ValidationLives, int>` / `StateProvider<bool>`
+- **Dosya**: `validation_providers.dart`
+- **Açıklama**: `validationLivesProvider`, validator'ın gördüğü `quiz.lives` değeridir. `gameConfigProvider`'ı anında izler (yükleme, import, undo) — Game Config ekranındaki Lives alanı odaktayken hariç: `livesFieldEditingProvider` `true` iken değer güncellenmez, odak kaybolunca (blur) güncellenir. Böylece "345" yazarken tam içerik validator'ı "3", "34" ve "345" için çalışmaz. Alan her tuş vuruşunda config'e yazmaya devam eder; auto-save ve Ctrl/Cmd+S doğru değeri görür
 
 #### `validationErrorsProvider`
 - **Tip**: `Provider<List<ValidationIssue>>`
@@ -202,8 +215,8 @@ class MyScreen extends ConsumerWidget {
 ```dart
 // Yeni seri ekleme
 final notifier = ref.read(contentStateProvider.notifier);
-final newId = notifier.nextSeriesId;
-notifier.addSeries(SeriesModel(id: newId, name: 'Yeni Seri', ...));
+final newId = notifier.addSeries(SeriesModel(id: notifier.nextSeriesId, name: 'Yeni Seri', ...));
+// newId: gerçekte kaydedilen ID (gerekirse değiştirilmiş olabilir)
 ```
 
 ### Parametrik Provider Kullanımı
@@ -264,10 +277,16 @@ final books = ref.watch(booksForSeriesProvider(seriesId));
 - **Dosya**: `search_providers.dart`
 - **Açıklama**: Kullanıcının girdiği arama metni.
 
+### `debouncedSearchQueryProvider`
+- **Tip**: `StateNotifierProvider<DebouncedSearchQuery, String>`
+- **Dosya**: `search_providers.dart`
+- **Bağımlılık**: `searchQueryProvider`
+- **Açıklama**: Sorguyu `trim()` eder ve yazma `searchDebounce` (200 ms) boyunca durunca yayar. Sorgu temizlenince (boş) gecikmesiz `''` olur.
+
 ### `searchResultProvider`
 - **Tip**: `Provider<SearchResult?>`
-- **Bağımlılık**: `searchQueryProvider`, `contentStateProvider`
-- **Açıklama**: Query boş değilse `SearchEngine.filter()` sonucunu döndürür, boşsa `null`.
+- **Bağımlılık**: `debouncedSearchQueryProvider`, `contentStateProvider`
+- **Açıklama**: Debounce edilmiş sorgu boş değilse `SearchEngine.filter()` sonucunu döndürür, boşsa `null`.
 
 ### `searchFocusNodeProvider`
 - **Tip**: `Provider<FocusNode>`
@@ -343,8 +362,16 @@ if (restored != null) {
 ### `autoSaveControllerProvider`
 - **Tip**: `StateNotifierProvider<AutoSaveController, SaveStatus>`
 - **Dosya**: `auto_save_providers.dart`
-- **Bağımlılık**: `autoLoadCompleteProvider`, `isServerConnectedProvider`, `contentStateProvider`, `assetServerClientProvider`, `savedBaselineProvider`, `validationResultsProvider`
-- **Açıklama**: ContentState değişikliklerini dinler, per-file 2s debounce ile server'a kaydeder. Ayrıca `validationResultsProvider`'ı dinleyerek daha önce çapraz dosya validasyon hatası yüzünden bloklanmış (`_blockedFiles`) bir dosyanın hatası başka bir dosyadaki düzenlemeyle giderildiğinde otomatik olarak yeniden kuyruğa alır. Status: `idle`, `saving`, `saved`, `error`. `AdminApp` tarafından eager `watch` edilir; aksi halde notifier oluşmaz ve kayıt yapılmaz. Başarılı PUT sonrası `savedBaselineProvider` yalnızca ilgili dosya dilimiyle güncellenir. Dinlemeye başladığı anda baseline'dan zaten farklı olan dosyaları da kuyruğa alır — bunlar hiçbir değişiklik olayı üretmez (ör. yüklemede `importContent`'in numaraladığı soru ID'leri). `feedbackAutoSaveProvider` ve `gameConfigAutoSaveProvider` da sürüm takibi (`_changeVersion`/`_savedVersion`) ve sıralı `_inFlightSave` kuyruğuyla çalışır; uçuş halindeki bir PUT sırasında gelen yeni düzenlemeleri düşürmez ve `AdminApp`'te eager initialize edilir.
+- **Bağımlılık**: `autoLoadCompleteProvider`, `isServerConnectedProvider`, `contentStateProvider`, `assetServerClientProvider`, `savedBaselineProvider`, `validationResultsProvider`, `serverIdCountersSyncProvider`, `saveFailuresProvider`
+- **Açıklama**: ContentState değişikliklerini dinler, per-file 2s debounce ile server'a kaydeder. Ayrıca `validationResultsProvider`'ı dinleyerek daha önce çapraz dosya validasyon hatası yüzünden bloklanmış (`_blockedFiles`) bir dosyanın hatası başka bir dosyadaki düzenlemeyle giderildiğinde otomatik olarak yeniden kuyruğa alır. Status: `idle`, `saving`, `saved`, `error`. `AdminApp` tarafından eager `watch` edilir; aksi halde notifier oluşmaz ve kayıt yapılmaz. Başarılı PUT sonrası `savedBaselineProvider` yalnızca ilgili dosya dilimiyle güncellenir. Dinlemeye başladığı anda baseline'dan zaten farklı olan dosyaları da kuyruğa alır — bunlar hiçbir değişiklik olayı üretmez (ör. yüklemede `importContent`'in numaraladığı soru ID'leri). `feedbackAutoSaveProvider` ve `gameConfigAutoSaveProvider` da sürüm takibi (`_changeVersion`/`_savedVersion`) ve sıralı `_inFlightSave` kuyruğuyla çalışır; uçuş halindeki bir PUT sırasında gelen yeni düzenlemeleri düşürmez ve `AdminApp`'te eager initialize edilir. İkisi de yükleme tekrar "ready"ye girse bile dinleyicilerini yalnızca bir kez kurar (her reload'da ek bir dinleyici seti birikmez) ve `flushPendingSave` artık `Future<bool>` döndürür: dosya kaydedildiyse — ya da yazılacak bir şey/yazılabilir durum yoksa — `true`, sunucu bağlı değilse veya yazma başarısızsa `false`.
+
+**Dosya başına tek yazma.** Aynı yol için aynı anda iki PUT çalışmaz (`_inFlight`): uçuştaki bir yazma varken istenen kayıt onu bekler ve başladığı andaki en güncel state'i yazar; böylece son yazma her zaman son düzenlemeyi taşır ve baseline tamamlanma sırasına göre değil yazma sırasına göre birleşir. `data/id_counters.json` genel PUT yerine `ServerIdCountersSync.writeCounters()` ile yazılır (koşullu, sayaçları asla düşürmez).
+
+**Silinen content dosyası.** Kaldırılan bir kitabın `data/content/*.json` dosyası için DELETE, ancak `books.json` (o kitap olmadan) başarıyla yazıldıktan sonra gönderilir; `books.json` validasyonla bloklanıyorsa ya da yazılamıyorsa dosya bekler. Baseline'ın books dilimi `queueAllFiles`'ın boş yer tutucusuysa (`_booksBaselineIsPlaceholder`) sunucudaki `books.json` hakkında bir şey söylemez; yalnızca başarılı bir `books.json` yazması kanıt sayılır.
+
+**`flushPendingSaves({allFiles})`** (Ctrl/Cmd+S ve reconnect dialogunun "Save to Server" butonu, `saveAllToServer` üzerinden) timer'ları iptal edip bekleyenleri hemen yazar; zaten uçuşta olan yazmaları da bekler ve `Future<bool>` döndürür: her şey sunucudaysa `true` (validasyonla bloklu ya da reddedilmiş dosya varsa, ya da bekleyen dosya varken bağlantı yoksa `false`). Manuel kayıt kalıcı reddedilmiş dosyaları da yeniden dener. **`queueAllFiles()`** dolu tüm JSON yollarını hem bekleyenlere ekler hem debounce ile zamanlar (ZIP import yazılsın diye); henüz baseline yoksa boş state'i baseline yapar, böylece dosyalar yazılana kadar "unsaved", hepsi yazılınca temiz görünür.
+
+**Hata nedenleri.** Başarısız her yazma için son hata (durum kodu + mesaj) `saveFailuresProvider`'a yazılır (bkz. aşağıdaki "Kayıt Hatası Provider'ı"). 403/409/415 tekrarlamanın düzeltemeyeceği durumlardır: bu dosya, başka bir dosyadaki ilgisiz bir düzenlemenin tetiklediği validasyon yeniden çalışmasıyla tekrar denenmez; yalnızca o dosyanın yeni bir düzenlemesi ya da manuel kayıt yeniden dener.
 
 ### `gameConfigProvider` / `gameConfigLoadProvider` / `gameConfigAutoSaveProvider`
 - **Dosya**: `game_config_providers.dart`, `game_config_auto_save_providers.dart`
@@ -356,16 +383,29 @@ if (restored != null) {
 - **Bağımlılık**: `autoSaveControllerProvider`
 - **Açıklama**: Mevcut kaydetme durumu
 
+### `serverIdCountersSyncProvider`
+- **Tip**: `Provider<ServerIdCountersSync>`
+- **Dosya**: `id_counters_sync_providers.dart`
+- **Açıklama**: Bellekteki ID sayaçlarını sunucudaki `data/id_counters.json` ile birleştirir, o dosyayı sayaçları asla düşürmeden yazar ve yeni ID'leri kullanılmadan önce sunucuda rezerve eder; iki sekme/oturum aynı ID'yi commit edemez. `AutoSaveController` oluşurken okur, böylece birleştirme ilk yazmayı beklemeden bağlanınca başlar.
+
+  - **Birleştirme**: Sunucuya her bağlanışta (içerik varsa) sayaçlar alan bazında max ile birleştirilir (`mergeIdCounters`). Başarılı bir birleştirme `freshness` (10 sn) boyunca günceldir; eşzamanlı birleştirmeler tek bir GET'i paylaşır. Bağlantı kopunca GET'in sonucu bir sonraki bağlantıya sızmasın diye epoch artırılır, uçuştaki GET paylaşımı sıfırlanır ve ETag/zaman damgası unutulur.
+  - **Koşullu yazma**: Son okumanın ETag'i `If-Match` ile gönderilir; son okuma 404 idiyse dosya POST ile oluşturulur (başka biri arada yarattıysa 409; koşulsuz PUT onun sayaçlarını ezerdi). 412 ya da 409 gelirse dosya yeniden okunur, max ile birleştirilir ve yazma tekrar denenir (en fazla 6 deneme, sonra `AssetServerException(412)`). Sunucu ETag göndermiyorsa yazma koşulsuzdur ve bir sonraki yazma önce okur.
+  - `writeCounters()` → `Future<IdCounters>`: sayaçlar okunamıyorsa hiçbir şey yazmaz ve `IdCountersSyncException` fırlatır.
+  - `reserveIds(IdKind kind, {int count = 1})` → ilk ID: ilgili sayacı son rezerve ID'ye yükseltip koşullu yazar; çakışmada yeniden okuyup sonraki boş aralığı dener. Yazma sürerken yerelde aynı aralıktan bir ID verildiyse (`isIdInUse`) bir sonraki aralığa geçer. Başarıda `ContentNotifier.acceptReservedIds` çağrılır. `reserveNextQuestionId` / `reserveNextLevelId` / `reserveNextBookId` / `reserveNextSeriesId` `reserveIds`'in tek ID'lik kısayollarıdır.
+  - `refreshIfStale()`: son birleştirme 10 sn'den eskiyse sunucu sayaçlarını sessizce yeniler.
+
+  Bağlıyken ID'ler kullanılmadan önce sunucuda rezerve edilir: oluşturma formları ilk ihtiyaçta (yükleme ya da kaydet) `claimCreateId` ile; soru oluşturma (`EditPanel`) tek ID; toplu ekleme (`ContentExplorerScreen`) tüm aralık; ZIP import (Dashboard) ID'siz sorular için bir aralık rezerve eder ve rezerve edemezse import'u yapmadan durur. Bağlı değilken (ZIP modu) yerel sayaçlar kullanılır.
+
 ---
 
 ## Asset List Provider
 
 ### `assetListProvider`
 - **Tip**: `FutureProvider.family<List<FileEntry>, String>`
-- **Dosya**: `asset_providers.dart`
+- **Dosya**: `asset_list_providers.dart` (önceden `asset_providers.dart`; orası geriye uyumluluk için `export` eder). Tarayıcıya özgü import içermez, bu yüzden validasyon provider'ları tarayıcı dışında da kullanılabilir
 - **Parametre**: API_Path (dizin yolu, ör. `images`, `audio`, `icons`)
 - **Bağımlılık**: `assetServerClientProvider`
-- **Açıklama**: Server'dan dizin içeriğini listeler. Assets sayfasındaki tüm tab'lar tarafından kullanılır.
+- **Açıklama**: Server'dan dizin içeriğini listeler. Assets sayfasındaki tüm tab'lar tarafından kullanılır; tab'lar yükleme, yeniden adlandırma ve silme sonrası invalidate eder. `inline_image_picker` ve `lottie_picker_dialog` da yüklemeden sonra ilgili dizini invalidate eder. Eksik asset kontrolü de bu provider üzerinden listeler, bu yüzden uyarılar içerik düzenlemesi olmadan bu değişikliklerle yenilenir.
 
 ### `audioPlaybackProvider`
 - **Tip**: `Provider<AudioPlayback>`
@@ -379,8 +419,8 @@ if (restored != null) {
 ### `missingAssetValidationProvider`
 - **Tip**: `FutureProvider<List<ValidationIssue>>`
 - **Dosya**: `validation_providers.dart`
-- **Bağımlılık**: `isServerConnectedProvider`, `contentStateProvider` (`select`), `feedbackContentProvider` (`select`), `assetServerClientProvider`
-- **Açıklama**: Server bağlıyken, `books.json`, `content/*.json`, `rewards.json` ve `feedback.json` (`titles[].profile_image`) içindeki tüm görsel referanslarının varlığını paralel dizin listeleme ile kontrol eder. Yalnızca asset yolu imzalarını `select` ile izlediği için soru/hadis metni düzenlemelerinde gereksiz HTTP isteği atmaz ve eksik dosyayı referans eden **her** kaynak dosya için ayrı warning üretir.
+- **Bağımlılık**: `isServerConnectedProvider`, `contentStateProvider` (`select`), `feedbackContentProvider` (`select`), `assetListProvider`
+- **Açıklama**: Server bağlıyken, `books.json`, `content/*.json`, `rewards.json` ve `feedback.json` (`titles[].profile_image`) içindeki tüm görsel referanslarının varlığını paralel dizin listeleme (`assetListProvider(dir)` üzerinden) ile kontrol eder. Önbellekte kalan başarısız (404 dışı) bir listeleme yeniden kullanılmaz: klasör doğrudan tekrar listelenir; bu çalıştırmada listelenemeyen klasör yalnızca bu çalıştırma için denetlenmemiş sayılır. Doğrulama ekranındaki "Re-run asset checks" `assetListProvider`'ı da invalidate eder. Yalnızca asset yolu imzalarını `select` ile izlediği için soru/hadis metni düzenlemelerinde gereksiz HTTP isteği atmaz ve eksik dosyayı referans eden **her** kaynak dosya için ayrı warning üretir.
 
 ### `allValidationResultsProvider`
 - **Tip**: `Provider<List<ValidationIssue>>`
@@ -409,6 +449,11 @@ if (restored != null) {
 ---
 
 ## Kayıt Durumu Provider'ları
+
+### `saveFailuresProvider`
+- **Tip**: `StateProvider<Map<String, SaveFailure>>`
+- **Dosya**: `save_failure_providers.dart`
+- **Açıklama**: Her API yolu için son yazma hatası (`SaveFailure`: `statusCode?` + `message`); üç auto-save kanalı da yazar, yol başarıyla yazılınca girdi silinir. Daha önce hata nedeni atılıyor ve yalnızca "Validation ekranına bak" ipucu veriliyordu. `AppShell`'in kırmızı noktasının tooltip'i ve `saveAllToServerWithFeedback` snackbar'ı `describeSaveFailures` ile her başarısız dosya için bir satır (`data/series.json: 403 ...`) gösterir; girdi yoksa eski genel ipucu kalır. `SaveFailure.isPermanent`: 403/409/415. Yardımcılar: `recordSaveFailure(ref, path, error)`, `clearSaveFailure(ref, path)`.
 
 ### `hasSaveErrorProvider`
 - **Tip**: `Provider<bool>`

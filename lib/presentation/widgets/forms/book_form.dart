@@ -9,6 +9,10 @@ import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../shared/confirm_dialog.dart';
 import 'inline_image_picker.dart';
+import '../../../data/models/id_counters.dart';
+import 'create_form_id.dart';
+import 'form_field_sync.dart';
+import '../../providers/id_counters_sync_providers.dart';
 
 /// Form for creating or editing a [BookModel].
 ///
@@ -41,7 +45,8 @@ class BookForm extends ConsumerStatefulWidget {
   ConsumerState<BookForm> createState() => _BookFormState();
 }
 
-class _BookFormState extends ConsumerState<BookForm> {
+class _BookFormState extends ConsumerState<BookForm>
+    with CreateFormId<BookForm> {
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _idController;
@@ -58,10 +63,33 @@ class _BookFormState extends ConsumerState<BookForm> {
   bool get _isEditing => widget.book != null;
 
   @override
+  IdKind get createIdKind => IdKind.book;
+
+  @override
+  bool get isCreating => !_isEditing;
+
+  @override
+  TextEditingController get createIdController => _idController;
+
+  /// A content file still on its `book_<id>.json` default follows the id.
+  @override
+  void onCreateIdChanged(int from, int to) {
+    if (_contentFileController.text.trim() == 'book_$from.json') {
+      _contentFileController.text = 'book_$to.json';
+    }
+  }
+
+  @override
   void initState() {
     super.initState();
     final book = widget.book;
     final notifier = ref.read(contentStateProvider.notifier);
+    // About to issue an id on save: fold in what other writers (a second
+    // tab) recorded since the last merge, if that is older than its window.
+    // Only when the app already runs the counters sync.
+    if (widget.book == null && ref.exists(serverIdCountersSyncProvider)) {
+      ref.read(serverIdCountersSyncProvider).refreshIfStale();
+    }
 
     _idController = TextEditingController(
       text: book != null ? book.id.toString() : notifier.nextBookId.toString(),
@@ -81,6 +109,7 @@ class _BookFormState extends ConsumerState<BookForm> {
       text: book?.contentFile ?? 'book_${_idController.text}.json',
     );
     _selectedSeriesId = book?.seriesId ?? widget.seriesId;
+    initCreateFormId();
 
     _titleController.addListener(_onDraftChanged);
     _descriptionController.addListener(_onDraftChanged);
@@ -90,29 +119,45 @@ class _BookFormState extends ConsumerState<BookForm> {
   void didUpdateWidget(covariant BookForm oldWidget) {
     super.didUpdateWidget(oldWidget);
     final next = widget.book;
-    if (next != null && next != oldWidget.book) {
+    final prev = oldWidget.book;
+    if (next != null && next != prev) {
+      // Only fields the model changed and the user left alone follow it;
+      // see form_field_sync.dart.
+      final same = prev != null && prev.id == next.id;
       _isSyncingFromWidget = true;
-      if (_idController.text != next.id.toString()) {
-        _idController.text = next.id.toString();
-      }
-      if (_titleController.text != next.title) {
-        _titleController.text = next.title;
-      }
-      if (_descriptionController.text != next.description) {
-        _descriptionController.text = next.description;
-      }
-      if (_bookOrderController.text != next.bookOrder.toString()) {
-        _bookOrderController.text = next.bookOrder.toString();
-      }
-      if (_contentFileController.text != next.contentFile) {
-        _contentFileController.text = next.contentFile;
-      }
-      _assetImage = next.assetImage;
-      if (_selectedSeriesId != next.seriesId) {
-        _selectedSeriesId = next.seriesId;
+      syncTextFromModel(_idController,
+          previous: '${prev?.id}', next: '${next.id}', sameRecord: same);
+      syncTextFromModel(_titleController,
+          previous: prev?.title ?? '', next: next.title, sameRecord: same);
+      syncTextFromModel(_descriptionController,
+          previous: prev?.description ?? '',
+          next: next.description,
+          sameRecord: same);
+      syncTextFromModel(_bookOrderController,
+          previous: '${prev?.bookOrder}',
+          next: '${next.bookOrder}',
+          sameRecord: same);
+      syncTextFromModel(_contentFileController,
+          previous: prev?.contentFile ?? '',
+          next: next.contentFile,
+          sameRecord: same);
+      _assetImage = syncValueFromModel(
+          current: _assetImage,
+          previous: prev?.assetImage ?? '',
+          next: next.assetImage,
+          sameRecord: same);
+      final seriesId = syncValueFromModel<int?>(
+          current: _selectedSeriesId,
+          previous: prev?.seriesId,
+          next: next.seriesId,
+          sameRecord: same);
+      if (seriesId != _selectedSeriesId) {
+        _selectedSeriesId = seriesId;
         _externalSyncRevision++;
       }
       _isSyncingFromWidget = false;
+      // The draft is now compared against the new model.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onDraftChanged());
     }
   }
 
@@ -149,7 +194,10 @@ class _BookFormState extends ConsumerState<BookForm> {
     super.dispose();
   }
 
-  void _save() async {
+  /// Guarded: a second submit while this one runs is ignored.
+  Future<void> _save() => guardedSave(_doSave);
+
+  Future<void> _doSave() async {
     // Zorunlu görselin eksikliği yalnızca snackbar'da görünüyordu: kaydırılmış
     // uzun formda hangi alanın eksik olduğu anlaşılmıyordu.
     final formValid = _formKey.currentState!.validate();
@@ -159,29 +207,40 @@ class _BookFormState extends ConsumerState<BookForm> {
     }
     if (!formValid || imageMissing) return;
 
-    // Push current state to history before applying the change.
-    ref.read(historyProvider.notifier).pushState(ref.read(contentStateProvider));
-
-    // Async gap'ten önce yakalanır: kullanıcı kayıt sürerken formu kapatırsa
-    // context geçersiz olur ve ScaffoldMessenger.of(context) fırlatır.
+    // Captured before the async gap: if the user closes the form while the
+    // save runs, context is no longer valid.
     final messenger = ScaffoldMessenger.of(context);
 
     final notifier = ref.read(contentStateProvider.notifier);
-    final book = BookModel(
-      id: int.parse(_idController.text),
+    // A new book is saved under the id the form shows (reserved on the
+    // server when connected; see create_form_id.dart). Claiming it moves a
+    // `book_<id>.json` default along (onCreateIdChanged).
+    final id = _isEditing ? widget.book!.id : await claimCreateId();
+    if (id == null || !mounted) return;
+    final contentFile = _contentFileController.text.trim();
+
+    // Push current state to history before applying the change.
+    ref.read(historyProvider.notifier).pushState(ref.read(contentStateProvider));
+
+    var book = BookModel(
+      id: id,
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),
       assetImage: _assetImage,
       bookOrder: int.parse(_bookOrderController.text),
       seriesId: _selectedSeriesId!,
-      contentFile: _contentFileController.text.trim(),
+      contentFile: contentFile,
     );
 
     if (_isEditing) {
       notifier.updateBook(book);
       ref.read(formDraftDirtyProvider.notifier).state = false;
     } else {
-      notifier.addBook(book);
+      final savedId = notifier.addBook(book);
+      book = ref
+          .read(contentStateProvider)
+          .books
+          .firstWhere((b) => b.id == savedId, orElse: () => book);
       ref.read(formDraftDirtyProvider.notifier).state = false;
       // Create the book's image folder and sync pubspec.yaml
       try {
@@ -345,6 +404,19 @@ class _BookFormState extends ConsumerState<BookForm> {
                   currentAppPath: _assetImage.isEmpty ? null : _assetImage,
                   defaultDirectory: 'images/book_${_idController.text}/',
                   targetFileName: 'book_${_idController.text}',
+                  // A new book's folder and cover are named after its id:
+                  // claim it first.
+                  resolveUploadTarget: _isEditing
+                      ? null
+                      : () async {
+                          final id = await claimCreateId();
+                          return id == null
+                              ? null
+                              : (
+                                  directory: 'images/book_$id/',
+                                  fileName: 'book_$id',
+                                );
+                        },
                   onPathChanged: (newPath) {
                     setState(() {
                       _assetImage = newPath;
@@ -474,7 +546,7 @@ class _BookFormState extends ConsumerState<BookForm> {
             ),
             const SizedBox(height: 24),
             FilledButton.icon(
-              onPressed: _save,
+              onPressed: isSaving ? null : _save,
               icon: const Icon(Icons.save),
               label: Text(_isEditing ? 'Update Book' : 'Create Book'),
             ),

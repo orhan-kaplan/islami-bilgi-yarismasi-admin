@@ -4,9 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/services/asset_path_utils.dart';
 import '../../../data/services/asset_server_client.dart';
+import '../../providers/asset_list_providers.dart';
 import '../../providers/asset_server_providers.dart';
 import '../../providers/connectivity_providers.dart';
 import '../../../core/constants/asset_server_config.dart';
+
+/// Where a new upload goes: an API directory and an optional target name
+/// (without extension; see [InlineImagePicker.targetFileName]).
+typedef UploadTarget = ({String directory, String? fileName});
 
 /// A compact, reusable inline image picker widget for embedding in form rows.
 ///
@@ -22,6 +27,7 @@ class InlineImagePicker extends ConsumerStatefulWidget {
     required this.defaultDirectory,
     required this.onPathChanged,
     this.targetFileName,
+    this.resolveUploadTarget,
     this.allowedExtensions = const ['png', 'jpg', 'jpeg', 'webp', 'gif'],
   });
 
@@ -40,6 +46,14 @@ class InlineImagePicker extends ConsumerStatefulWidget {
   /// Example: `book_1` → file saved as `book_1.webp` regardless of original name.
   /// This enforces naming standards.
   final String? targetFileName;
+
+  /// Called after a file was picked and before a NEW file is uploaded (no
+  /// [currentAppPath]); its result replaces [defaultDirectory] and
+  /// [targetFileName]. Returning `null` cancels the upload.
+  ///
+  /// Create forms use it to reserve their id before an upload is named after
+  /// it, so two sessions cannot both write `level_<id>.webp`.
+  final Future<UploadTarget?> Function()? resolveUploadTarget;
 
   /// Allowed file extensions for the file picker (without dots).
   final List<String> allowedExtensions;
@@ -206,7 +220,10 @@ class _InlineImagePickerState extends ConsumerState<InlineImagePicker> {
       return;
     }
 
+    if (!mounted) return;
     setState(() => _isUploading = true);
+    // Captured before the async gap: the picker may be gone afterwards.
+    final container = ProviderScope.containerOf(context, listen: false);
 
     try {
       final client = ref.read(assetServerClientProvider);
@@ -218,17 +235,27 @@ class _InlineImagePickerState extends ConsumerState<InlineImagePicker> {
         apiPath = AssetPathUtils.appPathToApiPath(widget.currentAppPath!);
         await client.putFile(apiPath, file.bytes!);
       } else {
+        var directory = widget.defaultDirectory;
+        var targetFileName = widget.targetFileName;
+        final resolve = widget.resolveUploadTarget;
+        if (resolve != null) {
+          final target = await resolve();
+          if (target == null) {
+            if (mounted) setState(() => _isUploading = false);
+            return;
+          }
+          directory = target.directory;
+          targetFileName = target.fileName;
+        }
         // New file: use targetFileName if set, otherwise sanitize original name
         final String fileName;
-        if (widget.targetFileName != null) {
+        if (targetFileName != null) {
           // Enforce naming standard: use target name + .webp extension
-          fileName = '${widget.targetFileName}.webp';
+          fileName = '$targetFileName.webp';
         } else {
           fileName = AssetPathUtils.sanitizeFilename(file.name);
         }
-        final dir = widget.defaultDirectory.endsWith('/')
-            ? widget.defaultDirectory
-            : '${widget.defaultDirectory}/';
+        final dir = directory.endsWith('/') ? directory : '$directory/';
         apiPath = '$dir$fileName';
 
         try {
@@ -236,7 +263,7 @@ class _InlineImagePickerState extends ConsumerState<InlineImagePicker> {
         } on AssetServerException catch (e) {
           if (e.statusCode == 409) {
             // File already exists — overwrite silently for standard names
-            if (widget.targetFileName != null) {
+            if (targetFileName != null) {
               await client.putFile(apiPath, file.bytes!);
             } else {
               // Prompt user for non-standard names
@@ -266,21 +293,30 @@ class _InlineImagePickerState extends ConsumerState<InlineImagePicker> {
         }
       }
 
+      // The missing-asset check reads folder listings through this cache;
+      // without this a just-uploaded file stays "not found" until an asset
+      // tab happens to refresh the folder.
+      final slash = apiPath.lastIndexOf('/');
+      if (slash > 0) {
+        container.invalidate(assetListProvider(apiPath.substring(0, slash)));
+      }
+
       // Success — update cache buster and notify parent
       final newAppPath = AssetPathUtils.apiPathToAppPath(apiPath);
+      if (!mounted) return;
       setState(() {
         _cacheBuster = DateTime.now().millisecondsSinceEpoch;
         _isUploading = false;
       });
       widget.onPathChanged(newAppPath);
     } on AssetServerException catch (e) {
-      setState(() => _isUploading = false);
+      if (mounted) setState(() => _isUploading = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Upload error: ${e.message}')),
       );
     } catch (e) {
-      setState(() => _isUploading = false);
+      if (mounted) setState(() => _isUploading = false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Upload failed: $e')),

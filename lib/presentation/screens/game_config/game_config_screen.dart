@@ -8,6 +8,7 @@ import '../../../data/services/game_config_validator.dart';
 import '../../providers/connectivity_providers.dart';
 import '../../providers/game_config_auto_save_providers.dart';
 import '../../providers/game_config_providers.dart';
+import '../../providers/validation_providers.dart';
 
 /// Below this width the section nav is dropped and the form runs full width.
 const double _kNavBreakpoint = 1000;
@@ -156,9 +157,14 @@ class GameConfigScreen extends ConsumerWidget {
                 .read(gameConfigLoadProvider.notifier)
                 .performLoad(force: true),
           ),
-        GameConfigLoadStatus.idle ||
-        GameConfigLoadStatus.loaded =>
-          _GameConfigForm(state: state, errors: errors),
+        GameConfigLoadStatus.idle => _FormEditable(
+            editable: false,
+            child: _GameConfigForm(state: state, errors: errors),
+          ),
+        GameConfigLoadStatus.loaded => _FormEditable(
+            editable: true,
+            child: _GameConfigForm(state: state, errors: errors),
+          ),
       },
     );
   }
@@ -367,8 +373,10 @@ class _GameConfigFormState extends ConsumerState<_GameConfigForm> {
       ),
     );
 
+    final editable = _FormEditable.of(context);
     return Column(
       children: [
+        if (!editable) const _NotLoadedBanner(),
         if (errors.isNotEmpty) _BlockedSaveBanner(errors: errors),
         Expanded(
           child: Row(
@@ -382,12 +390,25 @@ class _GameConfigFormState extends ConsumerState<_GameConfigForm> {
                 ),
                 const VerticalDivider(width: 1, thickness: 1),
               ],
-              Expanded(child: form),
+              // Switches, dropdowns and buttons are blocked too while the
+              // config is not loaded.
+              Expanded(child: IgnorePointer(ignoring: !editable, child: form)),
             ],
           ),
         ),
       ],
     );
+  }
+
+  /// Tells the validator when Lives is being typed, so it re-runs once on
+  /// blur instead of on every keystroke (see [validationLivesProvider]).
+  ValueChanged<bool> _livesFocusChanged() {
+    final editing = ref.read(livesFieldEditingProvider.notifier);
+    return (focused) {
+      if (editing.mounted && editing.state != focused) {
+        editing.state = focused;
+      }
+    };
   }
 
   List<Widget> _buildSections(GameConfigState state, List<int> counts) {
@@ -409,6 +430,7 @@ class _GameConfigFormState extends ConsumerState<_GameConfigForm> {
             label: 'Lives',
             helperText: 'Wrong answers allowed before a level fails',
             value: state.quiz.lives,
+            onFocusChanged: _livesFocusChanged(),
             onChanged: (v) => notifier.importContent(
               state.copyWith(quiz: state.quiz.copyWith(lives: v)),
             ),
@@ -1298,6 +1320,136 @@ const String _numberError = 'Number expected — the saved value is unchanged.';
 const String _clockError =
     'Use HH:mm between 00:00 and 23:59 — the saved value is unchanged.';
 
+/// Whether the game config may be edited: only once it was loaded (or
+/// imported). Before that the state holds the defaults and the load
+/// overwrites any edit.
+class _FormEditable extends InheritedWidget {
+  const _FormEditable({required this.editable, required super.child});
+
+  final bool editable;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_FormEditable>()?.editable ??
+      true;
+
+  @override
+  bool updateShouldNotify(_FormEditable oldWidget) =>
+      editable != oldWidget.editable;
+}
+
+class _NotLoadedBanner extends StatelessWidget {
+  const _NotLoadedBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline, color: scheme.onSurfaceVariant),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'game_config.json is not loaded yet — editing is disabled. '
+                'Connect the asset server or import a ZIP that contains it.',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A text field bound to a config value.
+///
+/// It used `initialValue`, so a value replaced from outside (ZIP import,
+/// reload) kept showing the old text and the next keystroke wrote that stale
+/// text back. The controller now follows [text] whenever the field is not
+/// focused; while the user types, their text is kept.
+class _BoundTextField extends StatefulWidget {
+  const _BoundTextField({
+    required this.text,
+    required this.decoration,
+    required this.onChanged,
+    this.keyboardType,
+    this.maxLines = 1,
+    this.onFocusChanged,
+  });
+
+  final String text;
+  final InputDecoration decoration;
+  final ValueChanged<String> onChanged;
+  final TextInputType? keyboardType;
+  final int maxLines;
+  final ValueChanged<bool>? onFocusChanged;
+
+  @override
+  State<_BoundTextField> createState() => _BoundTextFieldState();
+}
+
+class _BoundTextFieldState extends State<_BoundTextField> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.text);
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocus);
+  }
+
+  void _onFocus() {
+    widget.onFocusChanged?.call(_focusNode.hasFocus);
+    // Leaving the field shows the stored value again (e.g. after rejected
+    // input the state kept the old one).
+    if (!_focusNode.hasFocus && _controller.text != widget.text) {
+      _controller.text = widget.text;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _BoundTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focusNode.hasFocus && _controller.text != widget.text) {
+      _controller.text = widget.text;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_focusNode.hasFocus) {
+      // Removed while focused (navigated away): the focus listener will not
+      // fire any more, so report the end of editing after this frame.
+      final onFocusChanged = widget.onFocusChanged;
+      if (onFocusChanged != null) {
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => onFocusChanged(false));
+      }
+    }
+    _focusNode.removeListener(_onFocus);
+    _focusNode.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      controller: _controller,
+      focusNode: _focusNode,
+      enabled: _FormEditable.of(context),
+      maxLines: widget.maxLines,
+      decoration: widget.decoration,
+      keyboardType: widget.keyboardType,
+      onChanged: widget.onChanged,
+    );
+  }
+}
+
 /// Input that reports rejected text instead of swallowing it: the field used
 /// to show the new text while the state kept the old value silently.
 /// [onChanged] returns `null` when it accepts the input, or the error to show.
@@ -1309,6 +1461,7 @@ class _ValidatedField extends StatefulWidget {
     this.keyboardType,
     this.helperText,
     this.suffixText,
+    this.onFocusChanged,
   });
 
   final String label;
@@ -1317,6 +1470,7 @@ class _ValidatedField extends StatefulWidget {
   final TextInputType? keyboardType;
   final String? helperText;
   final String? suffixText;
+  final ValueChanged<bool>? onFocusChanged;
 
   @override
   State<_ValidatedField> createState() => _ValidatedFieldState();
@@ -1326,11 +1480,20 @@ class _ValidatedFieldState extends State<_ValidatedField> {
   String? _error;
 
   @override
+  void didUpdateWidget(covariant _ValidatedField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A value replaced from outside is valid by definition.
+    if (widget.initialText != oldWidget.initialText && _error != null) {
+      _error = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: TextFormField(
-        initialValue: widget.initialText,
+      child: _BoundTextField(
+        text: widget.initialText,
         decoration: InputDecoration(
           labelText: widget.label,
           errorText: _error,
@@ -1340,6 +1503,7 @@ class _ValidatedFieldState extends State<_ValidatedField> {
           suffixText: widget.suffixText,
         ),
         keyboardType: widget.keyboardType,
+        onFocusChanged: widget.onFocusChanged,
         onChanged: (raw) {
           final error = widget.onChanged(raw);
           if (error != _error) setState(() => _error = error);
@@ -1383,12 +1547,14 @@ class _IntField extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.helperText,
+    this.onFocusChanged,
   });
 
   final String label;
   final int value;
   final ValueChanged<int> onChanged;
   final String? helperText;
+  final ValueChanged<bool>? onFocusChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1396,6 +1562,7 @@ class _IntField extends StatelessWidget {
       label: label,
       initialText: '$value',
       helperText: helperText,
+      onFocusChanged: onFocusChanged,
       keyboardType: TextInputType.number,
       onChanged: (raw) => _acceptInt(raw, onChanged),
     );
@@ -1473,8 +1640,8 @@ class _StringField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: TextFormField(
-        initialValue: value,
+      child: _BoundTextField(
+        text: value,
         maxLines: maxLines,
         decoration: InputDecoration(
           labelText: label,
@@ -1504,8 +1671,8 @@ class _LottieField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
-      child: TextFormField(
-        initialValue: value,
+      child: _BoundTextField(
+        text: value,
         decoration: InputDecoration(
           labelText: label,
           prefixText: 'assets/lottie/',

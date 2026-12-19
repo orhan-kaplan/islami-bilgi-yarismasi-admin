@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/feedback_models.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
+import 'save_failure_providers.dart';
 import 'feedback_content_providers.dart';
 
 // =============================================================================
@@ -57,6 +58,7 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
   int _changeVersion = 0;
   int _savedVersion = 0;
   Future<bool>? _inFlightSave;
+  bool _listening = false;
 
   bool get hasPendingChange =>
       _hasPendingChange || _changeVersion != _savedVersion;
@@ -88,6 +90,9 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
 
   /// Starts listening to feedback content state changes.
   void _startListening() {
+    // A reload leaves and re-enters the ready state; subscribe only once.
+    if (_listening) return;
+    _listening = true;
     _ref.listen<FeedbackContentState>(feedbackContentProvider,
         (previous, next) {
       if (previous == null) return;
@@ -177,6 +182,7 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
       final bytes = Uint8List.fromList(utf8.encode(jsonString));
 
       await client.putFile('data/feedback.json', bytes);
+      clearSaveFailure(_ref, 'data/feedback.json');
 
       _savedVersion = targetVersion;
       _hasPendingChange = _changeVersion != _savedVersion;
@@ -196,8 +202,9 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
         });
       }
       return false;
-    } catch (_) {
+    } catch (e) {
       _hasPendingChange = true;
+      if (mounted) recordSaveFailure(_ref, 'data/feedback.json', e);
       if (mounted) {
         state = FeedbackSaveStatus.error;
       }
@@ -207,7 +214,10 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
 
   /// Flushes any pending debounced save immediately, serializing behind any
   /// currently in-flight PUT request.
-  Future<void> flushPendingSave({bool force = false}) async {
+  ///
+  /// Completes with whether the file is now saved — `true` as well when there
+  /// was nothing to write or the file is not writable (never loaded).
+  Future<bool> flushPendingSave({bool force = false}) async {
     _debounceTimer?.cancel();
     _debounceTimer = null;
 
@@ -218,11 +228,12 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
     _debounceTimer?.cancel();
     _debounceTimer = null;
 
-    if (!force && !hasPendingChange) return;
-    if (!_ref.read(feedbackWritableProvider)) return;
-    if (!_ref.read(isServerConnectedProvider)) return;
+    if (!force && !hasPendingChange) return true;
+    if (!_ref.read(feedbackWritableProvider)) return true;
+    if (!_ref.read(isServerConnectedProvider)) return false;
 
     await _runSerializedSave(flushImmediate: true, force: force);
+    return mounted && state != FeedbackSaveStatus.error && !hasPendingChange;
   }
 
   @override

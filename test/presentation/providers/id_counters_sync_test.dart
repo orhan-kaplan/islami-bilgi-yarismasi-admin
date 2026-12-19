@@ -62,7 +62,9 @@ void main() {
         countersGets++;
         return countersGet();
       }
-      if (r.method == 'PUT') {
+      // POST creates a file (id_counters.json after a 404, follow-up 2);
+      // this server never has one, so it always succeeds.
+      if (r.method == 'PUT' || r.method == 'POST') {
         puts[r.url.path] = r.body;
         return http.Response('{"success":true}', 200);
       }

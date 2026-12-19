@@ -7,6 +7,10 @@ import '../../providers/auto_save_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../shared/confirm_dialog.dart';
+import '../../../data/models/id_counters.dart';
+import 'create_form_id.dart';
+import 'form_field_sync.dart';
+import '../../providers/id_counters_sync_providers.dart';
 
 /// Form for creating or editing a [SeriesModel].
 ///
@@ -30,7 +34,8 @@ class SeriesForm extends ConsumerStatefulWidget {
   ConsumerState<SeriesForm> createState() => _SeriesFormState();
 }
 
-class _SeriesFormState extends ConsumerState<SeriesForm> {
+class _SeriesFormState extends ConsumerState<SeriesForm>
+    with CreateFormId<SeriesForm> {
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _idController;
@@ -44,10 +49,25 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
   bool get _isEditing => widget.series != null;
 
   @override
+  IdKind get createIdKind => IdKind.series;
+
+  @override
+  bool get isCreating => !_isEditing;
+
+  @override
+  TextEditingController get createIdController => _idController;
+
+  @override
   void initState() {
     super.initState();
     final series = widget.series;
     final notifier = ref.read(contentStateProvider.notifier);
+    // About to issue an id on save: fold in what other writers (a second
+    // tab) recorded since the last merge, if that is older than its window.
+    // Only when the app already runs the counters sync.
+    if (widget.series == null && ref.exists(serverIdCountersSyncProvider)) {
+      ref.read(serverIdCountersSyncProvider).refreshIfStale();
+    }
 
     _idController = TextEditingController(
       text: series != null ? series.id.toString() : notifier.nextSeriesId.toString(),
@@ -60,6 +80,7 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
     _iconEmojiController = TextEditingController(text: series?.iconEmoji ?? '');
     _descriptionController = TextEditingController(text: series?.description ?? '');
     _isLocked = series?.isLocked ?? false;
+    initCreateFormId();
 
     _nameController.addListener(_onDraftChanged);
     _iconEmojiController.addListener(_onDraftChanged);
@@ -70,26 +91,36 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
   void didUpdateWidget(covariant SeriesForm oldWidget) {
     super.didUpdateWidget(oldWidget);
     final next = widget.series;
-    if (next != null && next != oldWidget.series) {
+    final prev = oldWidget.series;
+    if (next != null && next != prev) {
+      // Only fields the model changed and the user left alone follow it;
+      // see form_field_sync.dart.
+      final same = prev != null && prev.id == next.id;
       _isSyncingFromWidget = true;
-      if (_idController.text != next.id.toString()) {
-        _idController.text = next.id.toString();
-      }
-      if (_nameController.text != next.name) {
-        _nameController.text = next.name;
-      }
-      if (_sortOrderController.text != next.sortOrder.toString()) {
-        _sortOrderController.text = next.sortOrder.toString();
-      }
-      if (_iconEmojiController.text != next.iconEmoji) {
-        _iconEmojiController.text = next.iconEmoji;
-      }
-      final nextDesc = next.description ?? '';
-      if (_descriptionController.text != nextDesc) {
-        _descriptionController.text = nextDesc;
-      }
-      _isLocked = next.isLocked;
+      syncTextFromModel(_idController,
+          previous: '${prev?.id}', next: '${next.id}', sameRecord: same);
+      syncTextFromModel(_nameController,
+          previous: prev?.name ?? '', next: next.name, sameRecord: same);
+      syncTextFromModel(_sortOrderController,
+          previous: '${prev?.sortOrder}',
+          next: '${next.sortOrder}',
+          sameRecord: same);
+      syncTextFromModel(_iconEmojiController,
+          previous: prev?.iconEmoji ?? '',
+          next: next.iconEmoji,
+          sameRecord: same);
+      syncTextFromModel(_descriptionController,
+          previous: prev?.description ?? '',
+          next: next.description ?? '',
+          sameRecord: same);
+      _isLocked = syncValueFromModel(
+          current: _isLocked,
+          previous: prev?.isLocked ?? false,
+          next: next.isLocked,
+          sameRecord: same);
       _isSyncingFromWidget = false;
+      // The draft is now compared against the new model.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onDraftChanged());
     }
   }
 
@@ -128,15 +159,23 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
     super.dispose();
   }
 
-  void _save() {
+  /// Guarded: a second submit while this one runs is ignored.
+  Future<void> _save() => guardedSave(_doSave);
+
+  Future<void> _doSave() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final notifier = ref.read(contentStateProvider.notifier);
+    // A new series is saved under the id the form shows (reserved on the
+    // server when connected; see create_form_id.dart).
+    final id = _isEditing ? widget.series!.id : await claimCreateId();
+    if (id == null || !mounted) return;
 
     // Push current state to history before applying the change.
     ref.read(historyProvider.notifier).pushState(ref.read(contentStateProvider));
 
-    final notifier = ref.read(contentStateProvider.notifier);
     final series = SeriesModel(
-      id: int.parse(_idController.text),
+      id: id,
       name: _nameController.text.trim(),
       sortOrder: int.parse(_sortOrderController.text),
       isLocked: _isLocked,
@@ -146,10 +185,9 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
           : _descriptionController.text.trim(),
     );
 
+    final savedId = _isEditing ? series.id : notifier.addSeries(series);
     if (_isEditing) {
       notifier.updateSeries(series);
-    } else {
-      notifier.addSeries(series);
     }
     ref.read(formDraftDirtyProvider.notifier).state = false;
 
@@ -157,7 +195,7 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
       SnackBar(content: Text(_isEditing ? 'Series updated' : 'Series created')),
     );
 
-    if (!_isEditing) widget.onCreated?.call(series.id);
+    if (!_isEditing) widget.onCreated?.call(savedId);
   }
 
   Future<void> _delete() async {
@@ -319,7 +357,7 @@ class _SeriesFormState extends ConsumerState<SeriesForm> {
             ),
             const SizedBox(height: 24),
             FilledButton.icon(
-              onPressed: _save,
+              onPressed: isSaving ? null : _save,
               icon: const Icon(Icons.save),
               label: Text(_isEditing ? 'Update Series' : 'Create Series'),
             ),

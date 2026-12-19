@@ -5,6 +5,7 @@ import '../../../core/constants/validation_rules.dart';
 import '../../../core/utils/text_comparison.dart';
 import '../../../data/models/question_model.dart';
 import 'question_draft_controller.dart';
+import 'form_field_sync.dart';
 
 /// Form for creating/editing a matching question.
 ///
@@ -93,15 +94,23 @@ class _MatchingFormState extends State<MatchingForm> {
       widget.draftController?.register(_buildDraftQuestion);
     }
     final next = widget.question;
-    if (next != null && next != oldWidget.question) {
+    final prev = oldWidget.question;
+    if (next != null && next != prev) {
+      // Only fields the model changed and the user left alone follow it; a
+      // different question (the explorer keys question forms by index, so a
+      // reorder can hand this form another question) resets every field.
+      final same = prev != null && prev.id == next.id;
       _isSyncingFromWidget = true;
-      if (_questionTextController.text != next.questionText) {
-        _questionTextController.text = next.questionText;
-      }
-      final nextExp = next.explanation ?? '';
-      if (_explanationController.text != nextExp) {
-        _explanationController.text = nextExp;
-      }
+      syncTextFromModel(_questionTextController,
+          previous: prev?.questionText ?? '', next: next.questionText, sameRecord: same);
+      syncTextFromModel(_explanationController,
+          previous: prev?.explanation ?? '', next: next.explanation ?? '', sameRecord: same);
+      final prevPairs = [
+        _splitOption(prev?.optionA),
+        _splitOption(prev?.optionB),
+        _splitOption(prev?.optionC),
+        _splitOption(prev?.optionD),
+      ];
       final pairs = [
         _splitOption(next.optionA),
         _splitOption(next.optionB),
@@ -109,14 +118,16 @@ class _MatchingFormState extends State<MatchingForm> {
         _splitOption(next.optionD),
       ];
       for (var i = 0; i < 4; i++) {
-        if (_leftControllers[i].text != pairs[i].$1) {
-          _leftControllers[i].text = pairs[i].$1;
-        }
-        if (_rightControllers[i].text != pairs[i].$2) {
-          _rightControllers[i].text = pairs[i].$2;
-        }
+        syncTextFromModel(_leftControllers[i],
+            previous: prevPairs[i].$1, next: pairs[i].$1, sameRecord: same);
+        syncTextFromModel(_rightControllers[i],
+            previous: prevPairs[i].$2, next: pairs[i].$2, sameRecord: same);
       }
       _isSyncingFromWidget = false;
+      // The draft is now compared against the new model.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _notifyDraftChanged();
+      });
     }
   }
 

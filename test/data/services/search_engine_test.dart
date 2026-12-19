@@ -134,7 +134,8 @@ void main() {
             ? bookTitle.substring(0, 2)
             : bookTitle;
 
-        final normalizedQuery = SearchEngine.normalize(query);
+        // The filter trims the query (A13); matches contain the trimmed query.
+        final normalizedQuery = SearchEngine.normalize(query.trim());
         final result = SearchEngine.filter(state, query);
 
         // For every book whose title actually matches the query,
@@ -172,7 +173,8 @@ void main() {
         }
         if (query == null) return;
 
-        final normalizedQuery = SearchEngine.normalize(query);
+        // The filter trims the query (A13); matches contain the trimmed query.
+        final normalizedQuery = SearchEngine.normalize(query.trim());
         final result = SearchEngine.filter(state, query);
 
         // For every level whose title actually matches the query,
@@ -228,7 +230,8 @@ void main() {
         }
         if (query == null) return;
 
-        final normalizedQuery = SearchEngine.normalize(query);
+        // The filter trims the query (A13); matches contain the trimmed query.
+        final normalizedQuery = SearchEngine.normalize(query.trim());
         final result = SearchEngine.filter(state, query);
 
         // For every question whose text actually matches the query,
@@ -286,7 +289,8 @@ void main() {
             ? seriesName.substring(0, 2)
             : seriesName;
 
-        final normalizedQuery = SearchEngine.normalize(query);
+        // The filter trims the query (A13); matches contain the trimmed query.
+        final normalizedQuery = SearchEngine.normalize(query.trim());
         final result = SearchEngine.filter(state, query);
 
         for (final seriesId in result.matchingSeriesIds) {
@@ -310,7 +314,8 @@ void main() {
             ? bookTitle.substring(0, 2)
             : bookTitle;
 
-        final normalizedQuery = SearchEngine.normalize(query);
+        // The filter trims the query (A13); matches contain the trimmed query.
+        final normalizedQuery = SearchEngine.normalize(query.trim());
         final result = SearchEngine.filter(state, query);
 
         for (final bookId in result.matchingBookIds) {
@@ -344,31 +349,29 @@ void main() {
         }
         if (query == null) return;
 
-        final normalizedQuery = SearchEngine.normalize(query);
+        // The filter trims the query (A13); matches contain the trimmed query.
+        final normalizedQuery = SearchEngine.normalize(query.trim());
         final result = SearchEngine.filter(state, query);
 
         for (final levelId in result.matchingLevelIds) {
-          // Find the level across all content files
-          bool found = false;
-          for (final levels in state.contentFiles.values) {
-            for (final level in levels) {
-              if (level.id == levelId) {
-                final normalizedTitle = SearchEngine.normalize(level.title);
-                expect(normalizedTitle.contains(normalizedQuery), isTrue,
-                    reason:
-                        'Level "${level.title}" (id=$levelId) is in matchingLevelIds but its normalized title "$normalizedTitle" does not contain normalized query "$normalizedQuery"');
-                found = true;
-                break;
-              }
-            }
-            if (found) break;
-          }
+          // The generator can repeat a level id across content files (as the
+          // question property below notes), so some level with this id must
+          // have a matching title — not necessarily the first one found.
+          final titles = [
+            for (final levels in state.contentFiles.values)
+              for (final level in levels)
+                if (level.id == levelId) SearchEngine.normalize(level.title),
+          ];
+          expect(titles, isNotEmpty);
+          expect(titles.any((t) => t.contains(normalizedQuery)), isTrue,
+              reason:
+                  'Level id=$levelId is in matchingLevelIds but none of its titles $titles contains normalized query "$normalizedQuery"');
         }
       },
     );
 
     Glados(any.contentState, ExploreConfig(numRuns: 100)).test(
-      'every question index in matchingQuestionIndices corresponds to a question whose text contains the normalized query',
+      'every (levelId, questionIndex) in matchingQuestionKeys corresponds to a question whose text contains the normalized query',
       (state) {
         // Derive a query from an existing question text
         if (state.contentFiles.isEmpty) return;
@@ -391,12 +394,11 @@ void main() {
         }
         if (query == null) return;
 
-        final normalizedQuery = SearchEngine.normalize(query);
+        // The filter trims the query (A13); matches contain the trimmed query.
+        final normalizedQuery = SearchEngine.normalize(query.trim());
         final result = SearchEngine.filter(state, query);
 
-        for (final encodedIndex in result.matchingQuestionIndices) {
-          final levelId = encodedIndex ~/ 1000;
-          final qi = encodedIndex % 1000;
+        for (final (levelId, qi) in result.matchingQuestionKeys) {
 
           // Find any level with this ID that has enough questions and whose
           // question text contains the query. Due to possible duplicate IDs
@@ -418,7 +420,7 @@ void main() {
           }
           expect(verified, isTrue,
               reason:
-                  'Encoded index $encodedIndex (levelId=$levelId, qi=$qi) is in matchingQuestionIndices but no level with id=$levelId has a question at index $qi whose normalized text contains "$normalizedQuery"');
+                  '(levelId=$levelId, qi=$qi) is in matchingQuestionKeys but no level with id=$levelId has a question at index $qi whose normalized text contains "$normalizedQuery"');
         }
       },
     );

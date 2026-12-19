@@ -2,15 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../data/services/file_download_web.dart';
-import '../../data/services/zip_exporter.dart';
 import '../providers/auto_load_providers.dart';
 import '../providers/auto_save_providers.dart';
 import '../providers/connectivity_providers.dart';
 import '../providers/content_providers.dart';
-import '../providers/feedback_auto_save_providers.dart';
 import '../providers/feedback_content_providers.dart';
-import '../providers/game_config_auto_save_providers.dart';
 import '../providers/game_config_providers.dart';
 import '../providers/history_providers.dart';
 import '../providers/search_providers.dart';
@@ -22,7 +18,9 @@ import '../screens/game_config/game_config_screen.dart';
 import '../screens/hadiths/hadiths_screen.dart';
 import '../screens/rewards/rewards_screen.dart';
 import '../screens/validation/validation_report_screen.dart';
+import '../providers/save_failure_providers.dart';
 import '../widgets/shared/beforeunload_guard.dart';
+import '../widgets/shared/save_export_actions.dart';
 import '../widgets/shortcuts/app_shortcuts.dart';
 import '../widgets/shortcuts/shortcuts_help_dialog.dart';
 
@@ -83,23 +81,10 @@ class _AppShellState extends ConsumerState<AppShell> {
             FilledButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
-                ref
-                    .read(autoSaveControllerProvider.notifier)
-                    .flushPendingSaves(allFiles: true);
-                ref
-                    .read(feedbackAutoSaveProvider.notifier)
-                    .flushPendingSave(force: true);
-                ref
-                    .read(gameConfigAutoSaveProvider.notifier)
-                    .flushPendingSave(force: true);
-                ref.read(autoLoadProvider.notifier).markSyncedToServer();
-                final skipped = ref.read(unwritableSidecarFilesProvider);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(saveSnackBarMessage(
-                        'Saving changes to server...', skipped)),
-                    duration: Duration(seconds: skipped.isEmpty ? 2 : 6),
-                  ),
+                saveAllToServerWithFeedback(
+                  context,
+                  ref,
+                  startMessage: 'Saving changes to server...',
                 );
               },
               child: const Text('Save to Server'),
@@ -118,6 +103,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Kayıt hatası hiçbir yerde görünmüyordu: validasyon nedeniyle bloklanan
     // ya da sunucunun reddettiği bir yazım sessizce kayboluyordu.
     final hasSaveError = ref.watch(hasSaveErrorProvider);
+    final saveFailures = ref.watch(saveFailuresProvider);
 
     // Listen for connectivity state changes and show snackbar notifications.
     ref.listen<ServerConnectivity>(serverConnectivityProvider, (previous, next) {
@@ -173,12 +159,17 @@ class _AppShellState extends ConsumerState<AppShell> {
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: 16),
                         child: Tooltip(
-                          message: hasSaveError
-                              ? 'Save failed — changes are still only in this '
-                                  'browser. Check the Validation screen for '
-                                  'content errors; if none are listed, it is '
-                                  'a connection or server problem.'
-                              : 'Unsaved changes',
+                          message: !hasSaveError
+                              ? 'Unsaved changes'
+                              : saveFailures.isNotEmpty
+                                  ? 'Save failed — changes are still only in '
+                                      'this browser:\n'
+                                      '${describeSaveFailures(saveFailures)}'
+                                  : 'Save failed — changes are still only in '
+                                      'this browser. Check the Validation '
+                                      'screen for content errors; if none '
+                                      'are listed, it is a connection or '
+                                      'server problem.',
                           child: Container(
                             width: 12,
                             height: 12,
@@ -297,68 +288,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, ref, _) {
               // Ctrl/Cmd+E must always produce a ZIP, regardless of server
               // connectivity — Ctrl/Cmd+S is the connectivity-aware shortcut.
-              void exportZip() {
-                final contentState = ref.read(contentStateProvider);
-                final exporter = ZipExporter();
-                try {
-                  final zipBytes = exporter.exportZip(
-                    contentState,
-                    feedback: ref.read(feedbackContentProvider),
-                    gameConfig: ref.read(gameConfigProvider),
-                  );
-                  downloadFile(zipBytes, 'content_export.zip');
-                  ref.read(savedBaselineProvider.notifier).state =
-                      contentState;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Export successful — download started'),
-                    ),
-                  );
-                } on ValidationBlockedExportException catch (e) {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('Export Blocked'),
-                      content: SizedBox(
-                        width: 400,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Export is blocked due to validation errors:',
-                            ),
-                            const SizedBox(height: 12),
-                            ConstrainedBox(
-                              constraints:
-                                  const BoxConstraints(maxHeight: 300),
-                              child: ListView.builder(
-                                shrinkWrap: true,
-                                itemCount: e.errors.length,
-                                itemBuilder: (_, index) {
-                                  final error = e.errors[index];
-                                  return ListTile(
-                                    leading: const Icon(Icons.error,
-                                        color: Colors.red),
-                                    title: Text(error.sourceFile),
-                                    subtitle: Text(error.message),
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: const Text('OK'),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-              }
+              void exportZip() => exportZipDownload(context, ref);
 
               return BeforeUnloadGuard(
                 child: AppShortcuts(
@@ -388,27 +318,9 @@ final routerProvider = Provider<GoRouter>((ref) {
                         ref.read(isServerConnectedProvider);
 
                     if (isConnected) {
-                      // Connected: flush pending saves to server
-                      ref
-                          .read(autoSaveControllerProvider.notifier)
-                          .flushPendingSaves(allFiles: true);
-                      ref
-                          .read(feedbackAutoSaveProvider.notifier)
-                          .flushPendingSave(force: true);
-                      ref
-                          .read(gameConfigAutoSaveProvider.notifier)
-                          .flushPendingSave(force: true);
-                      ref.read(autoLoadProvider.notifier).markSyncedToServer();
-                      final skipped =
-                          ref.read(unwritableSidecarFilesProvider);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content:
-                              Text(saveSnackBarMessage('Saving...', skipped)),
-                          duration:
-                              Duration(seconds: skipped.isEmpty ? 2 : 6),
-                        ),
-                      );
+                      // Connected: write everything to the server; the
+                      // session counts as synced only once that succeeded.
+                      saveAllToServerWithFeedback(context, ref);
                     } else {
                       // Disconnected: ZIP export (existing behavior)
                       exportZip();

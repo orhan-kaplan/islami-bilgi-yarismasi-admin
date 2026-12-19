@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/models/id_counters.dart';
 import '../../providers/auto_save_providers.dart';
 import '../../providers/changelog_provider.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
+import '../../widgets/forms/create_form_id.dart';
 import '../../widgets/shared/confirm_dialog.dart';
 import 'bulk_add_dialog.dart';
 import 'edit_panel.dart';
@@ -208,17 +210,36 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     final questions = await showBulkAddDialog(context);
     if (questions == null || questions.isEmpty) return;
 
+    // While connected the whole range of ids is reserved on the server
+    // first (one conditional write), so another session cannot commit any of
+    // them.
+    final int? firstId;
+    try {
+      firstId = await reserveCreateIds(ref, IdKind.question,
+          count: questions.length);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('No questions added: could not reserve new ids on the '
+            'asset server ($e)'),
+      ));
+      return;
+    }
+    if (!mounted) return;
+
     // Push history state before adding questions
     final currentState = ref.read(contentStateProvider);
     ref.read(historyProvider.notifier).pushState(currentState);
 
     // Add each valid question to the selected level
     final contentNotifier = ref.read(contentStateProvider.notifier);
-    for (final question in questions) {
+    for (var i = 0; i < questions.length; i++) {
       contentNotifier.addQuestion(
         selected.contentFile,
         selected.levelId,
-        question,
+        firstId == null
+            ? questions[i]
+            : questions[i].copyWith(id: firstId + i),
       );
     }
 

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/models/id_counters.dart';
 import '../../../data/models/question_model.dart';
 import '../../providers/auto_save_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../../widgets/forms/book_form.dart';
+import '../../widgets/forms/create_form_id.dart';
 import '../../widgets/forms/level_form.dart';
 import '../../widgets/forms/question_form.dart';
 import '../../widgets/forms/series_form.dart';
@@ -178,12 +180,30 @@ class EditPanel extends ConsumerWidget {
     return QuestionForm(
       key: ValueKey('create_question_${contentFile}_$levelId'),
       question: null,
-      onSave: (newQuestion) {
+      onSave: (newQuestion) async {
+        // While connected the id is reserved on the server first, so another
+        // session cannot commit the same one.
+        final int? reservedId;
+        try {
+          reservedId = await reserveCreateIds(ref, IdKind.question);
+        } catch (e) {
+          if (context.mounted) {
+            _notify(context, 'Question not created: could not reserve a new '
+                'id on the asset server ($e)');
+          }
+          return;
+        }
+        if (!context.mounted) return;
+
         // Push current state to history before applying the change.
         ref.read(historyProvider.notifier).pushState(ref.read(contentStateProvider));
 
         final notifier = ref.read(contentStateProvider.notifier);
-        notifier.addQuestion(contentFile, levelId, newQuestion);
+        notifier.addQuestion(
+          contentFile,
+          levelId,
+          reservedId == null ? newQuestion : newQuestion.copyWith(id: reservedId),
+        );
         ref.read(formDraftDirtyProvider.notifier).state = false;
         _notify(context, 'Question created');
 

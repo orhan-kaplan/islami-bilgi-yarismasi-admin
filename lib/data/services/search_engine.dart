@@ -9,8 +9,8 @@ class SearchResult {
   final Set<int> matchingSeriesIds;
   final Set<int> matchingBookIds;
   final Set<int> matchingLevelIds;
-  final Set<int> matchingQuestionIndices; // legacy encoded levelId * 1000 + qi
-  final Set<(int, int)> matchingQuestionKeys; // collision-free (levelId, qi)
+  /// Matching questions as `(levelId, questionIndex)`.
+  final Set<(int, int)> matchingQuestionKeys;
   final Set<int> visibleSeriesIds;
   final Set<int> visibleBookIds;
   final Set<int> visibleLevelIds;
@@ -19,21 +19,16 @@ class SearchResult {
     required this.matchingSeriesIds,
     required this.matchingBookIds,
     required this.matchingLevelIds,
-    required this.matchingQuestionIndices,
     this.matchingQuestionKeys = const {},
     required this.visibleSeriesIds,
     required this.visibleBookIds,
     required this.visibleLevelIds,
   });
 
-  /// Returns true if question [questionIndex] inside [levelId] matched the query,
-  /// without colliding when a level has 1000 or more questions.
-  bool isQuestionMatch(int levelId, int questionIndex) {
-    if (matchingQuestionKeys.isNotEmpty) {
-      return matchingQuestionKeys.contains((levelId, questionIndex));
-    }
-    return matchingQuestionIndices.contains(levelId * 1000 + questionIndex);
-  }
+  /// Returns true if question [questionIndex] inside [levelId] matched the
+  /// query.
+  bool isQuestionMatch(int levelId, int questionIndex) =>
+      matchingQuestionKeys.contains((levelId, questionIndex));
 }
 
 /// Pure-function service for Turkish-normalized text search across content.
@@ -50,6 +45,22 @@ class SearchEngine {
   /// Note: ı and i are kept as distinct characters (they are different
   /// letters in Turkish).
   static String normalize(String input) {
+    final cached = _normalized[input];
+    if (cached != null) return cached;
+    final result = _normalizeUncached(input);
+    if (_normalized.length >= _normalizedCacheLimit) _normalized.clear();
+    _normalized[input] = result;
+    return result;
+  }
+
+  /// Normalized form per source string. Every search re-normalizes every
+  /// series name, title and question text of the tree; those strings rarely
+  /// change between keystrokes, so they are normalized once. Cleared when it
+  /// grows past [_normalizedCacheLimit] so edited-away texts do not pile up.
+  static final Map<String, String> _normalized = {};
+  static const int _normalizedCacheLimit = 50000;
+
+  static String _normalizeUncached(String input) {
     final buffer = StringBuffer();
     for (int i = 0; i < input.length; i++) {
       final char = input[i];
@@ -80,13 +91,15 @@ class SearchEngine {
   /// Searches series names, book titles, level titles, and question text.
   /// When a child item matches, all its ancestors are included in the
   /// visible sets to maintain tree structure.
+  ///
+  /// The query is trimmed first: surrounding whitespace (a pasted title, a
+  /// stray space) must not hide a match.
   static SearchResult filter(ContentState state, String query) {
-    final normalizedQuery = normalize(query);
+    final normalizedQuery = normalize(query.trim());
 
     final matchingSeriesIds = <int>{};
     final matchingBookIds = <int>{};
     final matchingLevelIds = <int>{};
-    final matchingQuestionIndices = <int>{};
     final matchingQuestionKeys = <(int, int)>{};
     final visibleSeriesIds = <int>{};
     final visibleBookIds = <int>{};
@@ -129,7 +142,6 @@ class SearchEngine {
         for (int qi = 0; qi < level.questions.length; qi++) {
           final question = level.questions[qi];
           if (normalize(question.questionText).contains(normalizedQuery)) {
-            matchingQuestionIndices.add(level.id * 1000 + qi);
             matchingQuestionKeys.add((level.id, qi));
             visibleLevelIds.add(level.id);
             if (parentBook != null) {
@@ -150,7 +162,6 @@ class SearchEngine {
       matchingSeriesIds: matchingSeriesIds,
       matchingBookIds: matchingBookIds,
       matchingLevelIds: matchingLevelIds,
-      matchingQuestionIndices: matchingQuestionIndices,
       matchingQuestionKeys: matchingQuestionKeys,
       visibleSeriesIds: visibleSeriesIds,
       visibleBookIds: visibleBookIds,

@@ -4,6 +4,7 @@ import '../../../core/constants/validation_rules.dart';
 import '../../../core/utils/text_comparison.dart';
 import '../../../data/models/question_model.dart';
 import 'question_draft_controller.dart';
+import 'form_field_sync.dart';
 
 /// Form for creating/editing a multiple choice question.
 ///
@@ -82,32 +83,39 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
       widget.draftController?.register(_buildDraftQuestion);
     }
     final next = widget.question;
-    if (next != null && next != oldWidget.question) {
+    final prev = oldWidget.question;
+    if (next != null && next != prev) {
+      // Only fields the model changed and the user left alone follow it; a
+      // different question (the explorer keys question forms by index, so a
+      // reorder can hand this form another question) resets every field.
+      final same = prev != null && prev.id == next.id;
       _isSyncingFromWidget = true;
-      if (_questionTextController.text != next.questionText) {
-        _questionTextController.text = next.questionText;
-      }
-      if (_optionAController.text != next.optionA) {
-        _optionAController.text = next.optionA;
-      }
-      if (_optionBController.text != next.optionB) {
-        _optionBController.text = next.optionB;
-      }
-      if (_optionCController.text != next.optionC) {
-        _optionCController.text = next.optionC;
-      }
-      if (_optionDController.text != next.optionD) {
-        _optionDController.text = next.optionD;
-      }
-      final nextExp = next.explanation ?? '';
-      if (_explanationController.text != nextExp) {
-        _explanationController.text = nextExp;
-      }
-      if (_correctOption != next.correctOption) {
-        _correctOption = next.correctOption;
+      syncTextFromModel(_questionTextController,
+          previous: prev?.questionText ?? '', next: next.questionText, sameRecord: same);
+      syncTextFromModel(_optionAController,
+          previous: prev?.optionA ?? '', next: next.optionA, sameRecord: same);
+      syncTextFromModel(_optionBController,
+          previous: prev?.optionB ?? '', next: next.optionB, sameRecord: same);
+      syncTextFromModel(_optionCController,
+          previous: prev?.optionC ?? '', next: next.optionC, sameRecord: same);
+      syncTextFromModel(_optionDController,
+          previous: prev?.optionD ?? '', next: next.optionD, sameRecord: same);
+      syncTextFromModel(_explanationController,
+          previous: prev?.explanation ?? '', next: next.explanation ?? '', sameRecord: same);
+      final correct = syncValueFromModel(
+          current: _correctOption,
+          previous: prev?.correctOption ?? '',
+          next: next.correctOption,
+          sameRecord: same);
+      if (correct != _correctOption) {
+        _correctOption = correct;
         _externalSyncRevision++;
       }
       _isSyncingFromWidget = false;
+      // The draft is now compared against the new model.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _notifyDraftChanged();
+      });
     }
   }
 

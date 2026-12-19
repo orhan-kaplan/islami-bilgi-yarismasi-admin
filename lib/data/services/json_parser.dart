@@ -10,7 +10,8 @@ import '../models/series_model.dart';
 /// Stateless service that converts raw JSON strings into data models.
 ///
 /// Each method throws [FormatException] with a descriptive message
-/// when the input is not valid JSON or does not match the expected structure.
+/// when the input is not valid JSON or does not match the expected structure,
+/// including values of the wrong type.
 class JsonParser {
   /// Parses a JSON array string into a list of [SeriesModel].
   ///
@@ -32,9 +33,12 @@ class JsonParser {
       );
     }
 
-    return decoded
-        .map((item) => SeriesModel.fromJson(item as Map<String, dynamic>))
-        .toList();
+    return _typed(
+      'series data',
+      () => decoded
+          .map<SeriesModel>((item) => SeriesModel.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
   }
 
   /// Parses a JSON array string into a list of [BookModel].
@@ -57,9 +61,12 @@ class JsonParser {
       );
     }
 
-    return decoded
-        .map((item) => BookModel.fromJson(item as Map<String, dynamic>))
-        .toList();
+    return _typed(
+      'books data',
+      () => decoded
+          .map<BookModel>((item) => BookModel.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
   }
 
   /// Parses a JSON object string with a `levels` key into a list of [LevelModel].
@@ -89,9 +96,12 @@ class JsonParser {
       );
     }
 
-    return levels
-        .map((item) => LevelModel.fromJson(item as Map<String, dynamic>))
-        .toList();
+    return _typed(
+      'content file',
+      () => levels
+          .map<LevelModel>((item) => LevelModel.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
   }
 
   /// Parses a JSON array string into a list of [RewardModel].
@@ -114,9 +124,12 @@ class JsonParser {
       );
     }
 
-    return decoded
-        .map((item) => RewardModel.fromJson(item as Map<String, dynamic>))
-        .toList();
+    return _typed(
+      'rewards data',
+      () => decoded
+          .map<RewardModel>((item) => RewardModel.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
   }
 
   /// Parses a JSON array string into a list of [HadithModel].
@@ -139,9 +152,12 @@ class JsonParser {
       );
     }
 
-    return decoded
-        .map((item) => HadithModel.fromJson(item as Map<String, dynamic>))
-        .toList();
+    return _typed(
+      'hadiths data',
+      () => decoded
+          .map<HadithModel>((item) => HadithModel.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
   }
 
   /// Parses `id_counters.json` into [IdCounters].
@@ -159,6 +175,20 @@ class JsonParser {
         'Invalid id counters: expected a JSON object',
       );
     }
-    return IdCounters.fromJson(decoded);
+    return _typed('id counters', () => IdCounters.fromJson(decoded));
+  }
+
+  /// Runs [build] and reports a value of the wrong type (`"id": "3"`, a
+  /// string where an object belongs, a missing required field) as a
+  /// [FormatException], like every other malformed input. The cast failures
+  /// inside the models' `fromJson` are [TypeError]s, which callers that only
+  /// handle [FormatException] let escape.
+  static T _typed<T>(String what, T Function() build) {
+    try {
+      return build();
+      // ignore: avoid_catching_errors
+    } on TypeError catch (e) {
+      throw FormatException('Invalid $what: a value has the wrong type ($e)');
+    }
   }
 }

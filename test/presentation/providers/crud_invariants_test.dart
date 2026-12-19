@@ -219,19 +219,28 @@ void main() {
     });
   });
 
-  group('add* rejects duplicate IDs (B4)', () {
-    test('addSeries with an existing id does not append a second series', () {
+  // B4 originally refused an in-use id (returned null, added nothing). Under
+  // the newer rule (review nit 5d) an in-use id never overwrites or merges
+  // with the existing record: the new one is stored under a fresh id, and
+  // the existing record is left untouched.
+  group('add* never reuses an in-use ID (B4)', () {
+    test('addSeries with an existing id keeps the first series and stores '
+        'the second under a fresh id', () {
       final notifier = ContentNotifier();
       notifier.addSeries(_series(1, 1).copyWith(name: 'First'));
-      notifier.addSeries(_series(1, 2).copyWith(name: 'Second'));
+      final id = notifier.addSeries(_series(1, 2).copyWith(name: 'Second'));
 
-      expect(notifier.state.series, hasLength(1));
-      expect(notifier.state.series.single.name, 'First');
-      expect(notifier.state.series.single.sortOrder, 1);
+      expect(id, 2);
+      expect(notifier.state.series, hasLength(2));
+      final first = notifier.state.series.singleWhere((s) => s.id == 1);
+      expect(first.name, 'First');
+      expect(first.sortOrder, 1);
+      expect(notifier.state.series.singleWhere((s) => s.id == id).name,
+          'Second');
     });
 
-    test('addBook with an existing id does not append or touch contentFiles',
-        () {
+    test('addBook with an existing id leaves the existing book and its '
+        'content file untouched', () {
       final notifier = ContentNotifier();
       notifier.addBook(_book(id: 1, seriesId: 1, bookOrder: 1));
       notifier.addLevel(
@@ -239,34 +248,41 @@ void main() {
         _level(id: 10, bookId: 1),
       );
 
-      notifier.addBook(
+      final id = notifier.addBook(
         _book(id: 1, seriesId: 1, bookOrder: 2).copyWith(
           title: 'Duplicate',
           contentFile: 'book_dup.json',
         ),
       );
 
-      expect(notifier.state.books, hasLength(1));
-      expect(notifier.state.books.single.title, 'Book 1');
-      expect(notifier.state.contentFiles.containsKey('book_dup.json'), isFalse);
+      expect(id, 2);
+      expect(notifier.state.books, hasLength(2));
+      expect(notifier.state.books.singleWhere((b) => b.id == 1).title,
+          'Book 1');
+      final added = notifier.state.books.singleWhere((b) => b.id == id);
+      expect(added.title, 'Duplicate');
+      expect(added.contentFile, 'book_dup.json');
+      expect(notifier.state.contentFiles['book_dup.json'], isEmpty);
       expect(
         notifier.state.contentFiles['book_1.json']!.single.id,
         10,
       );
     });
 
-    test('addLevel with an id already used in another file is ignored', () {
+    test('addLevel with an id already used in another file gets a fresh id',
+        () {
       final notifier = ContentNotifier();
       notifier.addBook(_book(id: 1, seriesId: 1, bookOrder: 1));
       notifier.addBook(_book(id: 2, seriesId: 1, bookOrder: 2));
       notifier.addLevel('book_1.json', _level(id: 5, bookId: 1));
-      notifier.addLevel(
+      final id = notifier.addLevel(
         'book_2.json',
         _level(id: 5, bookId: 2, levelOrder: 1),
       );
 
+      expect(id, 6);
       expect(notifier.state.contentFiles['book_1.json']!.single.id, 5);
-      expect(notifier.state.contentFiles['book_2.json'], isEmpty);
+      expect(notifier.state.contentFiles['book_2.json']!.single.id, 6);
     });
 
     test('addLevel with a fresh global id still appends', () {

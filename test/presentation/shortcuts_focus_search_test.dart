@@ -245,14 +245,15 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pump();
 
-    expect(find.text('Saving...'), findsNothing,
+    expect(find.textContaining('Saving...'), findsNothing,
         reason: 'Ctrl+E, bağlıyken sunucuya kaydetme yoluna sapmamalı');
-    expect(find.text('Export Blocked'), findsOneWidget,
-        reason: 'Ctrl+E zip-export yolunu izlediği için varsayılan (boş) '
-            'feedback içeriği validasyonu bloklamalı — bu, zip-export '
-            'kodunun çalıştığının kanıtı');
-
-    await tester.tap(find.text('OK'));
+    // Proof that the ZIP export ran. This used to be the "Export Blocked"
+    // dialog raised by the never-loaded (empty) feedback state; since A5 a
+    // sidecar that was never loaded is left out of the ZIP instead.
+    expect(find.textContaining('Export successful'), findsOneWidget,
+        reason: 'Ctrl+E must take the zip-export path while connected');
+    ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first))
+        .hideCurrentSnackBar();
     await tester.pumpAndSettle();
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -260,7 +261,7 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pump();
 
-    expect(find.text('Saving...'), findsOneWidget,
+    expect(find.textContaining('Saving...'), findsOneWidget,
         reason: 'Ctrl+S bağlıyken hâlâ sunucuya kaydetmeli');
 
     await teardownScope(tester);

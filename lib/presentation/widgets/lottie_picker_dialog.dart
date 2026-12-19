@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lottie/lottie.dart';
 
 import '../../data/services/asset_server_client.dart';
+import '../providers/asset_list_providers.dart';
 import '../providers/asset_server_providers.dart';
 import '../../core/constants/asset_server_config.dart';
 
@@ -123,9 +124,13 @@ class _LottiePickerDialogState extends ConsumerState<_LottiePickerDialog> {
       _isUploading = true;
     });
 
+    // Captured before the async gap: the dialog may be gone afterwards.
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
       final client = ref.read(assetServerClientProvider);
       await client.putFile('lottie/feedback/$fileName', bytes);
+      // The missing-asset check reads folder listings through this cache.
+      container.invalidate(assetListProvider('lottie/feedback'));
 
       if (mounted) {
         setState(() {

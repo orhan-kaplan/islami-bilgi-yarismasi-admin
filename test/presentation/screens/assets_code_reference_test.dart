@@ -33,7 +33,9 @@ void main() {
     'icons/camel_icon.png': [
       {'file': 'lib/presentation/screens/home/home_screen.dart', 'line': 42},
     ],
-    'audio/correct.mp3': [
+    // Not a sound named in game_config.json: the audio tab checks the config
+    // first, so only an unlisted file reaches the code-reference check.
+    'audio/ambient.mp3': [
       {'file': 'lib/core/services/audio_service.dart', 'line': 45},
     ],
     'images/seed/profile_icon_seed.webp': [
@@ -62,7 +64,10 @@ void main() {
           _file('icons/camel_icon.png'),
           _file('icons/unused.png'),
         ],
-        '/api/list/audio': [_file('audio/correct.mp3')],
+        '/api/list/audio': [
+          _file('audio/correct.mp3'),
+          _file('audio/ambient.mp3'),
+        ],
         '/api/list/images': [
           {'name': 'seed', 'path': 'images/seed', 'size': 0, 'type': 'directory'},
         ],
@@ -145,10 +150,24 @@ void main() {
     await pump(tester, server(deletes));
     await openTab(tester, 'Audio');
 
+    await tapDelete(tester, 'ambient.mp3');
+
+    expect(find.text('Cannot Delete'), findsOneWidget);
+    // Match the file, not a line number that moves with the code.
+    expect(find.textContaining('audio_service.dart'), findsOneWidget);
+    expect(deletes, isEmpty);
+  });
+
+  testWidgets('a sound named in game_config.json cannot be deleted either',
+      (tester) async {
+    final deletes = <String>[];
+    await pump(tester, server(deletes));
+    await openTab(tester, 'Audio');
+
     await tapDelete(tester, 'correct.mp3');
 
     expect(find.text('Cannot Delete'), findsOneWidget);
-    expect(find.textContaining('audio_service.dart:45'), findsOneWidget);
+    expect(find.textContaining('game_config.json'), findsOneWidget);
     expect(deletes, isEmpty);
   });
 

@@ -8,8 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../data/models/content_state.dart';
 import '../../../data/models/feedback_models.dart';
 import '../../../data/models/game_config_models.dart';
-import '../../../data/services/file_download_web.dart';
-import '../../../data/services/zip_exporter.dart';
+import '../../../data/models/id_counters.dart';
 import '../../../data/services/zip_importer.dart';
 import '../../providers/auto_load_providers.dart';
 import '../../providers/auto_save_providers.dart';
@@ -19,7 +18,9 @@ import '../../providers/dashboard_providers.dart';
 import '../../providers/feedback_content_providers.dart';
 import '../../providers/game_config_providers.dart';
 import '../../providers/history_providers.dart';
+import '../../providers/id_counters_sync_providers.dart';
 import '../../providers/validation_providers.dart';
+import '../../widgets/shared/save_export_actions.dart';
 
 /// Dashboard screen displaying aggregate content counts, health score,
 /// and action buttons for validation, import, and export.
@@ -627,6 +628,33 @@ class DashboardScreen extends ConsumerWidget {
       providedFiles,
     );
 
+    // Questions without an id are numbered by importContent. While
+    // connected those ids are reserved on the server first (one conditional
+    // write for the whole range), so another session cannot issue them too.
+    // Offline the local counters decide, as before.
+    int? firstNewQuestionId;
+    final missingIds = ContentNotifier.missingQuestionIdCount(mergedState);
+    if (missingIds > 0 && ref.read(isServerConnectedProvider)) {
+      // The range must also clear every id the imported files carry.
+      ref
+          .read(contentStateProvider.notifier)
+          .mergeIdCounters(mergedState.idCounters.atLeast(mergedState.usedIds));
+      try {
+        firstNewQuestionId = await ref
+            .read(serverIdCountersSyncProvider)
+            .reserveIds(IdKind.question, count: missingIds);
+      } catch (e) {
+        if (!context.mounted) return;
+        _notify(
+          context,
+          'Nothing was imported: could not reserve ids for $missingIds new '
+          'question${missingIds == 1 ? '' : 's'} on the asset server ($e).',
+        );
+        return;
+      }
+      if (!context.mounted) return;
+    }
+
     // Auto-save only subscribes after a loaded session. Mark first so the
     // import itself is queued instead of sitting only in memory.
     if (ref.read(autoLoadProvider) != AutoLoadStatus.loaded) {
@@ -642,7 +670,9 @@ class DashboardScreen extends ConsumerWidget {
       ref.read(gameConfigProvider.notifier).importContent(importedGameConfig);
     }
 
-    ref.read(contentStateProvider.notifier).importContent(mergedState);
+    ref
+        .read(contentStateProvider.notifier)
+        .importContent(mergedState, firstNewQuestionId: firstNewQuestionId);
     if (!ref.read(isServerConnectedProvider)) {
       ref.read(savedBaselineProvider.notifier).state = mergedState;
     }
@@ -783,102 +813,8 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _handleExport(BuildContext context, WidgetRef ref) async {
-    final state = ref.read(contentStateProvider);
-    final exporter = ref.read(zipExporterProvider);
-
-    try {
-      final zipBytes = exporter.exportZip(
-        state,
-        feedback: ref.read(feedbackContentProvider),
-        gameConfig: ref.read(gameConfigProvider),
-      );
-
-      // Trigger browser download
-      downloadFile(zipBytes, 'content_export.zip');
-
-      // ZIP indirmesi sunucuya yazmaz. Bağlıyken baseline'ı ilerletmek,
-      // diskteki dosyalar eskiyken dirty göstergesini ve çıkış uyarısını
-      // susturuyordu.
-      if (!ref.read(isServerConnectedProvider)) {
-        ref.read(savedBaselineProvider.notifier).state = state;
-      }
-
-      if (!context.mounted) return;
-      _notify(context, 'Export successful — download started');
-    } on ValidationBlockedExportException catch (e) {
-      if (!context.mounted) return;
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Export Blocked'),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Export is blocked due to validation errors:',
-                ),
-                const SizedBox(height: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 300),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: e.errors.length,
-                    itemBuilder: (_, index) {
-                      final error = e.errors[index];
-                      return ListTile(
-                        leading: Icon(Icons.error,
-                            color: Theme.of(ctx).colorScheme.error),
-                        title: Text(error.sourceFile),
-                        subtitle: Text(error.message),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
-    } catch (e) {
-      // Validation dışı hatalar sessizce yutuluyordu: kullanıcı indirme
-      // başlamadığını hiçbir yerden anlayamıyordu.
-      if (!context.mounted) return;
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Export Failed'),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('The ZIP archive could not be created:'),
-                const SizedBox(height: 12),
-                SelectableText('$e'),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
-    }
-  }
+  void _handleExport(BuildContext context, WidgetRef ref) =>
+      exportZipDownload(context, ref);
 }
 
 /// A card widget displaying a count with an icon and label.

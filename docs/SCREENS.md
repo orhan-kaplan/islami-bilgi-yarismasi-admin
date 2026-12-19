@@ -47,12 +47,17 @@ StatefulShellRoute.indexedStack(
 |---------|---------|
 | `Ctrl/Cmd + Z` | Undo (metin alanı dışında) |
 | `Ctrl/Cmd + Shift + Z` | Redo (metin alanı dışında) |
-| `Ctrl/Cmd + S` | Server bağlıysa: Flush pending saves / Bağlı değilse: Export ZIP |
-| `Ctrl/Cmd + E` | Export ZIP |
+| `Ctrl/Cmd + S` | Server bağlıysa: tüm bekleyenleri sunucuya yazar (`saveAllToServerWithFeedback`) / Bağlı değilse: Export ZIP |
+| `Ctrl/Cmd + E` | Export ZIP (`exportZipDownload`) |
 | `Ctrl/Cmd + F` | Arama alanına focus |
 | `?` | Kısayollar yardım dialogu (metin alanı dışında) |
 
 Metin alanı aktifken undo/redo/? kısayolları bastırılır (native text editing korunur).
+
+**Kaydet / export yardımcıları** (`widgets/shared/save_export_actions.dart`): kaydetme için Ctrl+S ve reconnect dialogunun "Save to Server" butonu, export için Ctrl+E / bağlantısız Ctrl+S ve Dashboard'daki "Export ZIP" butonu aynı yardımcıları kullanır (her biri kendi kopyasını taşırken kopyalar birbirinden ayrılmıştı; ör. Ctrl+E bağlıyken de baseline'ı ilerletiyordu):
+- `saveAllToServer(ref)` → `Future<bool>`: içerik, feedback ve game config'i `flushPendingSaves(allFiles: true)` / `flushPendingSave(force: true)` ile yazar; yalnızca hepsi başarılıysa oturumu `markSyncedToServer()` ile "sunucuyla senkron" işaretler (eskiden yazmalar bitmeden işaretleniyordu).
+- `saveAllToServerWithFeedback(context, ref, {startMessage})`: başlangıç snackbar'ı (yüklenmediği için atlanan sidecar'ları adıyla belirtir), başarısızlıkta başarısız her dosyanın durum kodu + sunucu mesajını gösteren 10 sn'lik snackbar; hata nedeni yoksa dosyaların içerik hataları yüzünden kaydedilmediğini söyler.
+- `exportZipDownload(context, ref)`: ZIP'i üretip indirir. `feedback.json` / `game_config.json` yalnızca yüklenmişse (ya da import edilmişse) eklenir; eklenmeyenler snackbar'da adıyla söylenir. Saved baseline yalnızca **bağlı değilken** ilerler (ZIP o zaman kayıt yerine geçer; Ctrl+E dahil bağlıyken baseline'a dokunmaz). Validation hatası "Export Blocked", diğer hatalar "Export Failed" dialogunda gösterilir.
 
 ### BeforeUnloadGuard
 
@@ -89,10 +94,12 @@ Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
     düşmez: SnackBar ya da "Import Issues" listesinde bildirilir
   - Sonuçta hangi dosyaların değiştiği ve undo geçmişinin silindiği söylenir
   - Auto-load sürerken devre dışı (biten yükleme ile yarışmasın)
+  - Bağlıyken ID'si olmayan sorular için sunucuda bir ID aralığı rezerve edilir (`reserveIds(IdKind.question, count: n)`) ve numaralama oradan başlar; rezerve edilemezse "Nothing was imported" denir ve hiçbir şey uygulanmaz. Bağlı değilken yerel sayaçlar kullanılır
+  - Bağlıyken import sonrası tüm dosyalar `queueAllFiles()` ile yazılmak üzere zamanlanır
 - "Export ZIP" butonu → `zipExporterProvider` → tarayıcı indirme
   - İçerik yokken devre dışı, sebebi tooltip'te
   - ZIP indirmesi sunucuya yazmaz: yalnız **bağlı değilken** saved baseline'ı
-    ilerletir, aksi halde dirty göstergesi susardı
+    ilerletir, aksi halde dirty göstergesi susardı (Ctrl+E ile aynı `exportZipDownload`)
   - Validation dışı hatalar "Export Failed" dialogunda gösterilir
 - "Validate All" butonu → `/validation` sayfasına yönlendirme
 - "Retry" butonu (auto-load başarısız olduğunda) → `performAutoLoad()` tekrar dener
@@ -131,7 +138,7 @@ Column
 
 **Arama:**
 - TreePanel üstünde arama alanı (Ctrl+F ile focus)
-- Türkçe-duyarlı case-insensitive arama
+- Türkçe-duyarlı case-insensitive arama; sorgu trim edilir ve yazma 200 ms durunca uygulanır (`debouncedSearchQueryProvider`)
 - Sadece eşleşen öğeler ve ataları gösterilir
 - Eşleşen öğeler highlight edilir (bold + primary color)
 
@@ -145,7 +152,8 @@ Column
 - Form üzerinden CRUD işlemleri (history push ile undo desteği; Undo/Redo sonrası açık formlar `didUpdateWidget` ile alanlarını anında tazeler)
 - Soru formunda "Preview" butonu (`QuestionDraftController`) henüz kaydedilmemiş canlı taslak alanlarını önizler
 - Sıralama değiştirme (drag-drop)
-- Toplu soru ekleme (Bulk Add)
+- Toplu soru ekleme (Bulk Add): bağlıyken tüm aralık sunucuda tek koşullu yazmayla rezerve edilir, rezerve edilemezse hiçbir soru eklenmez
+- Yeni soru oluşturma (`EditPanel`): bağlıyken ID önce sunucuda rezerve edilir, edilemezse soru oluşturulmaz
 - JSON preview görüntüleme
 - Panel genişliği ayarlama (divider sürükleme)
 
@@ -164,6 +172,10 @@ Column
   döner — aksi halde EditPanel aynı `ValueKey`'i koruyup form State'ini yeniden
   kullanıyor, silinen kayıt eski değerleriyle dolu bir "create" formuna dönüşüyordu.
 - Create modundaki formlarda silme butonu yoktur.
+
+**Oluşturma formlarında ID (`CreateFormId` mixin, `widgets/forms/create_form_id.dart`):** SeriesForm / BookForm / LevelForm create modunda salt okunur ID alanı, yükleme adı ve kayıt hep aynı numarayı kullanır. Bağlı değilken form bir sonraki yerel ID'yi gösterir ve sayaçlar yükseldikçe (başka form kaydetti, undo, birleştirme) onu izler. Bağlıyken ID, ilk kalıcı ihtiyaçta (görsel yükleme ya da Save) sunucuda rezerve edilir (`claimCreateId`); öncesinde alan yalnızca bir sonraki yerel ID'yi önizler, rezervasyon başka oturum o ID'yi aldıysa daha yükseğe düşebilir. Rezerve edilip kaydedilmeyen ID boşta kalır (ID'ler kalıcı olduğundan boşluk zararsızdır). `guardedSave` çift tıklamayı / Enter+tıklamayı tek kayda indirir (ikincisi alınmış ID'yi kullanımda bulup rezervasyonsuz taze ID alırdı). Kayıt `add*`'in döndürdüğü ID'ye yönlendirir; BookForm'da ID kayıt anında değişirse varsayılan `book_<id>.json` dosya adı da yeni ID'ye taşınır.
+
+**Düzenleme formlarına dışarıdan gelen güncelleme (`form_field_sync.dart`):** Üst widget ağaçta başka bir yerde olan her değişiklikte (sıralama `level_order`'ı yeniden numaralar, toplu ekleme, undo) forma yeni model örneği verir. `didUpdateWidget` artık tüm alanları sıfırlamaz: alan yalnızca model o alanı değiştirdiyse **ve** alan hâlâ önceki model değerini gösteriyorsa (kullanıcı dokunmadıysa) güncellenir (`syncTextFromModel` / `syncValueFromModel`); başka bir kayda geçildiyse hepsi sıfırlanır. Eskiden yazılmış ama kaydedilmemiş girdi sessizce siliniyor, `formDraftDirtyProvider` ise true kalıyordu. Level/Book/Series formları ve soru alt formları (çoktan seçmeli, true/false, sıralama, eşleştirme) bunu kullanır.
 
 **Formların kaydı bloklayan içeriği engellemesi:**
 - `MultipleChoiceForm`: Option C/D zorunludur (boş veya boşluktan oluşan değer reddedilir);
@@ -198,7 +210,7 @@ Ağaçtaki `+` butonları (Add Series / Add Book / Add Level / Add Question) ilg
 - `canUndoProvider`, `canRedoProvider` — Buton durumları
 - `isDirtyProvider` — Unsaved indicator
 - `jsonPreviewVisibleProvider` — JSON panel toggle
-- `searchQueryProvider`, `searchResultProvider` — Arama
+- `searchQueryProvider`, `debouncedSearchQueryProvider`, `searchResultProvider` — Arama
 - `searchFocusNodeProvider` — Ctrl+F focus
 - `allSeriesProvider` — Sıralı seri listesi
 - `booksForSeriesProvider(seriesId)` — Seri bazlı kitaplar
@@ -268,7 +280,7 @@ Scaffold
 - Sağ grid: Seçili klasördeki görselleri thumbnail olarak gösterir (natural sort)
 - Her kart: Thumbnail, dosya adı, boyut, Replace/Delete butonları
 - "Add New Image" butonu → file_picker → server'a upload
-- "New Folder" butonu → klasör adı dialogu → server'da oluşturma
+- "New Folder" butonu → klasör adı dialogu (`_NewFolderDialog`; kendi `TextEditingController`'ını taşır ve route ile birlikte dispose eder) → server'da oluşturma
 - Delete: önce içerik referansı (book/level/reward `asset_image`), sonra uygulama kodu referansı (`confirmAssetDelete`) — ikisinden biri varsa blokla, değilse onay al
 
 **Kod referansı koruması (Images / Audio / Icons — `asset_delete_guard.dart`):**
@@ -296,7 +308,7 @@ Simgeler, sesler ve bazı görseller (ör. `images/seed/profile_icon_seed.webp`)
 - Delete: kod referansı koruması (yukarıda)
 
 **Kullandığı provider'lar:**
-- `assetListProvider(path)` — Dizin listeleme (FutureProvider.family)
+- `assetListProvider(path)` — Dizin listeleme (FutureProvider.family, `asset_list_providers.dart`)
 - `assetServerClientProvider` — HTTP işlemleri
 - `contentStateProvider` — Images Tab'ın referans kontrolü için (book/level/reward `asset_image`)
 - `feedbackContentProvider`, `gameConfigProvider` — Lottie Tab'ın referans kontrolü için
@@ -358,6 +370,8 @@ Streak sekmeleri `feedback.json` anahtarlarından üretilir (`3 gün serisi`); 3
 
 `data/game_config.json` düzenleme. ContentState'e karışmaz.
 
+**Yüklenmeden düzenleme kapalıdır:** `game_config.json` yüklenene (ya da ZIP ile import edilene) kadar durum varsayılan değerlerdir ve yükleme düzenlemeyi ezerdi; bu yüzden `idle` durumunda form `IgnorePointer` + devre dışı alanlarla gösterilir ve üstte "game_config.json is not loaded yet — editing is disabled" banner'ı çıkar. Metin alanları (`_BoundTextField`) `initialValue` yerine controller kullanır ve odakta değilken dışarıdan değişen değeri (ZIP import, reload) gösterir; yazarken kullanıcının metni korunur, odak kaybında kayıtlı değer geri gelir. Lives alanı odak durumunu `livesFieldEditingProvider`'a bildirir: içerik validator'ı her tuş vuruşunda değil blur'da yeniden çalışır.
+
 **Bölümler:** Quiz (can, puan, routing), Hızlı quiz süre/eşikler, öğrenilen bantlar, günlük hedef + comeback, saat dilimleri, lottie kısa yolları, copy.
 
 **Yerleşim:** Pencere ≥ 1000px ise solda bölüm navigasyonu (`SECTIONS` başlığı, `gameConfigNavItemKey(<bölüm başlığı>)` ile adreslenir); dar pencerede navigasyon düşer, form tam genişliğe yayılır. Form tek bir `SingleChildScrollView` — tüm alanlar eager build edilir, bu sayede navigasyon `Scrollable` offset'i hesaplayıp ilgili bölüme kaydırabilir ve kaydırmaya göre aktif bölümü işaretler. İçerik 920px'de sınırlanır ve kısa alanlar yer varsa iki kolona dizilir; öncesinde tek haneli girişler 1600px'lik pencerede baştan sona uzuyordu.
@@ -375,6 +389,7 @@ AppBar chip'i bağlantı kopukken "Saved" demez; bekleyen değişiklik varsa "Of
 - `gameConfigLoadProvider`
 - `gameConfigAutoSaveProvider`
 - `isServerConnectedProvider` — AppBar chip'inin "Saved" / "Offline — not saved" ayrımı için
+- `livesFieldEditingProvider` — Lives alanı odaktayken validator'ın `lives` değerini dondurur
 
 ---
 
@@ -396,9 +411,11 @@ Tüm validasyon sonuçlarını detaylı gösterir.
 - JSON path ile sorunlu alanı bulma
 - Satırdaki kopyala ikonu → `jsonPath`'i panoya kopyalar (Explorer'da elle arama
   gerekmez)
-- AppBar'daki "Re-run asset checks" (refresh) ikonu → `missingAssetValidationProvider`'ı
-  invalidate eder — bu provider içerik değişmeden kendiliğinden yeniden çalışmadığı
-  için, bir görsel yüklendikten sonra eski "eksik" uyarısı elle tazelenmeden düşmez
+- AppBar'daki "Re-run asset checks" (refresh) ikonu → `assetListProvider`'ı (önbellekteki
+  dizin listeleri) ve `missingAssetValidationProvider`'ı invalidate eder; böylece
+  admin aracı dışında değişen dosyalar da görülür. Asset sekmeleri ve görsel/Lottie
+  seçicileri yüklemeden sonra ilgili dizini zaten kendileri invalidate eder, bu yüzden
+  uyarı çoğu zaman elle tazelemeden düşer
 
 **Kullandığı provider'lar:**
 - `validationErrorsProvider` — Error-level issue'lar (`ContentValidator` + eksik asset uyarıları)

@@ -39,10 +39,15 @@ String formatGameConfigHhMm(int totalMinutes) {
 }
 
 class ScoreClause {
-  const ScoreClause({this.minAccuracy, this.minCorrect});
+  const ScoreClause({this.minAccuracy, this.minCorrect, this.extra = const {}});
 
   final double? minAccuracy;
   final int? minCorrect;
+
+  /// Keys of the clause this model does not know; written back unchanged.
+  final Map<String, dynamic> extra;
+
+  static const _knownKeys = {'min_accuracy', 'min_correct'};
 
   bool matches({required double accuracy, required int correct}) {
     if (minAccuracy != null && accuracy < minAccuracy!) return false;
@@ -51,6 +56,7 @@ class ScoreClause {
   }
 
   Map<String, dynamic> toJson() => {
+        ..._unknownOf(extra, _knownKeys),
         if (minAccuracy != null) 'min_accuracy': minAccuracy,
         if (minCorrect != null) 'min_correct': minCorrect,
       };
@@ -63,6 +69,7 @@ class ScoreClause {
       minCorrect: json.containsKey('min_correct')
           ? _asInt(json['min_correct'], 0)
           : null,
+      extra: _unknownOf(json, _knownKeys),
     );
   }
 
@@ -70,26 +77,41 @@ class ScoreClause {
     return ScoreClause(
       minAccuracy: minAccuracy ?? this.minAccuracy,
       minCorrect: minCorrect ?? this.minCorrect,
+      extra: extra,
     );
   }
 }
+
+/// The entries of [json] whose keys are not in [known].
+Map<String, dynamic> _unknownOf(Map<String, dynamic> json, Set<String> known) =>
+    {
+      for (final entry in json.entries)
+        if (!known.contains(entry.key)) entry.key: entry.value,
+    };
 
 class LearnedBand {
   const LearnedBand({
     required this.key,
     required this.minPercent,
     this.exclusiveMin = false,
+    this.extra = const {},
   });
 
   final String key;
   final double minPercent;
   final bool exclusiveMin;
 
+  /// Keys of the item this model does not know; written back unchanged.
+  final Map<String, dynamic> extra;
+
+  static const _knownKeys = {'key', 'min_percent', 'exclusive_min'};
+
   bool matches(double percentage) {
     return exclusiveMin ? percentage > minPercent : percentage >= minPercent;
   }
 
   Map<String, dynamic> toJson() => {
+        ..._unknownOf(extra, _knownKeys),
         'key': key,
         'min_percent': minPercent,
         if (exclusiveMin) 'exclusive_min': true,
@@ -100,6 +122,7 @@ class LearnedBand {
       key: _asString(json['key'], '0'),
       minPercent: _asDouble(json['min_percent'], 0),
       exclusiveMin: _asBool(json['exclusive_min'], false),
+      extra: _unknownOf(json, _knownKeys),
     );
   }
 
@@ -112,6 +135,7 @@ class LearnedBand {
       key: key ?? this.key,
       minPercent: minPercent ?? this.minPercent,
       exclusiveMin: exclusiveMin ?? this.exclusiveMin,
+      extra: extra,
     );
   }
 }
@@ -122,12 +146,18 @@ class TimeSlotConfig {
     required this.startMinutes,
     required this.endMinutes,
     required this.label,
+    this.extra = const {},
   });
 
   final String key;
   final int startMinutes;
   final int endMinutes;
   final String label;
+
+  /// Keys of the item this model does not know; written back unchanged.
+  final Map<String, dynamic> extra;
+
+  static const _knownKeys = {'key', 'start', 'end', 'label'};
 
   bool contains(int minutes) {
     if (endMinutes > startMinutes) {
@@ -137,6 +167,7 @@ class TimeSlotConfig {
   }
 
   Map<String, dynamic> toJson() => {
+        ..._unknownOf(extra, _knownKeys),
         'key': key,
         'start': formatGameConfigHhMm(startMinutes),
         'end': formatGameConfigHhMm(endMinutes),
@@ -152,6 +183,7 @@ class TimeSlotConfig {
       startMinutes: start,
       endMinutes: end,
       label: _asString(json['label'], ''),
+      extra: _unknownOf(json, _knownKeys),
     );
   }
 
@@ -166,6 +198,7 @@ class TimeSlotConfig {
       startMinutes: startMinutes ?? this.startMinutes,
       endMinutes: endMinutes ?? this.endMinutes,
       label: label ?? this.label,
+      extra: extra,
     );
   }
 }
@@ -725,6 +758,7 @@ class GameConfigState {
     required this.lottie,
     required this.copy,
     this.audio = AudioGameConfig.defaults,
+    this.unknownKeys = const {},
   });
 
   final QuizGameConfig quiz;
@@ -736,6 +770,12 @@ class GameConfigState {
   final LottieGameConfig lottie;
   final CopyGameConfig copy;
   final AudioGameConfig audio;
+
+  /// Entries of the source JSON this model does not know (written by a newer
+  /// app version or by hand), nested the same way as the file. [toJson] writes
+  /// them back, so saving a config never drops a key the admin tool cannot
+  /// edit. Values the model owns are never taken from here.
+  final Map<String, dynamic> unknownKeys;
 
   static const defaults = GameConfigState(
     quiz: QuizGameConfig.defaults,
@@ -798,7 +838,7 @@ class GameConfigState {
     audio: AudioGameConfig.defaults,
   );
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson() => _overlayUnknownKeys({
         'quiz': quiz.toJson(),
         'speed_quiz': speedQuiz.toJson(),
         'learned_bands': learnedBands.map((b) => b.toJson()).toList(),
@@ -807,8 +847,106 @@ class GameConfigState {
         'time_slots': timeSlots.map((s) => s.toJson()).toList(),
         'lottie': lottie.toJson(),
         'copy': copy.toJson(),
-        if (!audio.isDefault) 'audio': audio.toJson(),
+        // A section the file had (with keys only a newer app knows) is
+        // written in full, defaults included, so those keys keep their
+        // known neighbours.
+        if (!audio.isDefault || unknownKeys.containsKey('audio'))
+          'audio': audio.toJson(),
+      }, unknownKeys);
+
+  /// Every key the model reads, as a tree of nested maps; `null` marks a leaf
+  /// (lists are leaves). Built from the default serialization plus the keys
+  /// [toJson] omits while they hold their default value.
+  static final Map<String, Object?> _knownKeys = () {
+    final tree = _keyTree(GameConfigState(
+      quiz: QuizGameConfig.defaults,
+      speedQuiz: SpeedQuizGameConfig.defaults,
+      learnedBands: defaults.learnedBands,
+      comebackMinDays: defaults.comebackMinDays,
+      dailyGoal: defaults.dailyGoal,
+      timeSlots: defaults.timeSlots,
+      lottie: defaults.lottie,
+      copy: defaults.copy,
+    )._knownJson());
+    (tree['quiz'] as Map<String, Object?>)['question_time_limit_seconds'] =
+        null;
+    final speed = tree['speed_quiz'] as Map<String, Object?>;
+    for (final key in const [
+      'warning_seconds',
+      'wrong_streak_limit',
+      'base_score',
+      'combo_multiplier',
+      'base_penalty',
+      'penalty_multiplier',
+    ]) {
+      speed[key] = null;
+    }
+    tree['audio'] = _keyTree(AudioGameConfig.defaults.toJson());
+    return tree;
+  }();
+
+  /// Serialization of the known fields only, with every optional section
+  /// present (used to derive [_knownKeys]).
+  Map<String, dynamic> _knownJson() => {
+        'quiz': quiz.toJson(),
+        'speed_quiz': speedQuiz.toJson(),
+        'learned_bands': const [],
+        'comeback': {'min_days': comebackMinDays},
+        'daily_goal': dailyGoal.toJson(),
+        'time_slots': const [],
+        'lottie': lottie.toJson(),
+        'copy': copy.toJson(),
       };
+
+  static Map<String, Object?> _keyTree(Map<String, dynamic> json) => {
+        for (final entry in json.entries)
+          entry.key: entry.value is Map<String, dynamic>
+              ? _keyTree(entry.value as Map<String, dynamic>)
+              : null,
+      };
+
+  /// The entries of [json] that are not in [known], keeping the nesting.
+  static Map<String, dynamic> _extractUnknownKeys(
+    Map<String, dynamic> json,
+    Map<String, Object?> known,
+  ) {
+    final unknown = <String, dynamic>{};
+    for (final entry in json.entries) {
+      if (!known.containsKey(entry.key)) {
+        unknown[entry.key] = entry.value;
+        continue;
+      }
+      final knownChild = known[entry.key];
+      if (knownChild is Map<String, Object?> &&
+          entry.value is Map<String, dynamic>) {
+        final nested = _extractUnknownKeys(
+            entry.value as Map<String, dynamic>, knownChild);
+        if (nested.isNotEmpty) unknown[entry.key] = nested;
+      }
+    }
+    return unknown;
+  }
+
+  /// Adds [unknown] to [json] without overwriting anything [json] holds.
+  static Map<String, dynamic> _overlayUnknownKeys(
+    Map<String, dynamic> json,
+    Map<String, dynamic> unknown,
+  ) {
+    if (unknown.isEmpty) return json;
+    for (final entry in unknown.entries) {
+      final current = json[entry.key];
+      if (current is Map<String, dynamic> &&
+          entry.value is Map<String, dynamic>) {
+        json[entry.key] = _overlayUnknownKeys(
+          Map<String, dynamic>.of(current),
+          entry.value as Map<String, dynamic>,
+        );
+      } else if (!json.containsKey(entry.key)) {
+        json[entry.key] = entry.value;
+      }
+    }
+    return json;
+  }
 
   static GameConfigState fromJson(Map<String, dynamic> json) {
     final bandsRaw = json['learned_bands'];
@@ -845,6 +983,7 @@ class GameConfigState {
       lottie: LottieGameConfig.fromJson(json['lottie'] as Map<String, dynamic>?),
       copy: CopyGameConfig.fromJson(json['copy'] as Map<String, dynamic>?),
       audio: AudioGameConfig.fromJson(json['audio'] as Map<String, dynamic>?),
+      unknownKeys: _extractUnknownKeys(json, _knownKeys),
     );
   }
 
@@ -869,6 +1008,7 @@ class GameConfigState {
       lottie: lottie ?? this.lottie,
       copy: copy ?? this.copy,
       audio: audio ?? this.audio,
+      unknownKeys: unknownKeys,
     );
   }
 }
