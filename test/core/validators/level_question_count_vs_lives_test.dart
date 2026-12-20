@@ -81,6 +81,45 @@ void main() {
       'book_2.json': [_level(3, 2, 1, 5)],
     };
 
+    test('question count warnings distinguish empty and short levels', () {
+      final validator = ContentValidator();
+      final settings = [null, for (var lives = 1; lives <= 16; lives++) lives];
+      for (var count = 0; count <= 15; count++) {
+        final state = _state(
+          books: [_book(1)],
+          rewards: [_reward(1, 1)],
+          files: {
+            'book_1.json': [_level(1, 1, 1, count)],
+          },
+        );
+        for (final lives in settings) {
+          final issues = validator
+              .validateAll(state, lives: lives)
+              .where(
+                (i) =>
+                    i.sourceFile == 'content/book_1.json' &&
+                    i.jsonPath == r'$.levels[0].questions',
+              );
+          final reason = 'questions=$count, lives=$lives';
+          if (count > 0 && (lives == null || count >= lives)) {
+            expect(issues, isEmpty, reason: reason);
+            continue;
+          }
+          expect(issues, hasLength(1), reason: reason);
+          expect(
+            issues.single.severity,
+            ValidationSeverity.warning,
+            reason: reason,
+          );
+          expect(
+            issues.single.message,
+            contains(count == 0 ? 'no questions' : 'have $lives lives'),
+            reason: reason,
+          );
+        }
+      }
+    });
+
     test('warns for a level with fewer questions than lives', () {
       final issues = ContentValidator()
           .validateAll(_state(files: files), lives: 3)
