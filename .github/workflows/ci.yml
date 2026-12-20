@@ -32,6 +32,9 @@ jobs:
       - name: Test
         run: flutter test
 
+      - name: Test the Wasm launcher
+        run: bash test/tool/test_wasm.sh
+
       # Bu araç yalnızca web'de çalışır; build'in bozulmadığını doğrular.
       - name: Build web
         run: flutter build web --release

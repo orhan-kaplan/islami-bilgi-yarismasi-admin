@@ -29,6 +29,8 @@ flutter run -d chrome
 flutter test
 ```
 
+Chrome'da Türkçe arama testlerini WebAssembly ile çalıştırmak için admin dizininde `./tool/test_wasm.sh` komutunu kullan. [Diğer test dosyalarını seçme ve Chrome ayarları](docs/CONVENTIONS.md#genel-komutlar)
+
 ## Build
 
 ```bash

@@ -111,3 +111,25 @@ flutter build web
 # Kod analizi
 flutter analyze
 ```
+
+### Chrome'da WebAssembly testleri
+
+Admin reposunun kök dizininde `./tool/test_wasm.sh` varsayılan olarak
+`search_query_handling_test.dart` ve `search_engine_test.dart` dosyalarını
+çalıştırır. Herhangi bir argüman verirseniz betik varsayılan dosya listesini
+eklemez. Seçeneklerle birlikte test dosyalarının yollarını da belirtin.
+
+```bash
+./tool/test_wasm.sh
+./tool/test_wasm.sh --no-pub test/presentation/providers/search_query_handling_test.dart \
+  test/data/services/search_engine_test.dart
+```
+
+Flutter 3.41.6'nın headless modda eklediği `--disable-gpu` seçeneği, macOS'ta
+denenen Chrome 159'da WebGL'i devre dışı bıraktığı için `skwasm` yüklenemiyor.
+Betik bu seçeneği yalnızca başlattığı Chrome sürecinden kaldırır. Farklı bir
+Chrome kurulumu için `CHROME_EXECUTABLE` değişkenine tarayıcının çalıştırılabilir
+dosya yolunu verin.
+
+CI'daki `bash test/tool/test_wasm.sh` adımı, sahte Flutter ve Chrome komutlarıyla
+yalnızca başlatma betiğini sınar.
