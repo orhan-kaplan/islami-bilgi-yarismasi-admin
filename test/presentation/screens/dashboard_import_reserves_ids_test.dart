@@ -93,15 +93,7 @@ void main() {
   testWidgets('import numbers id-less questions above the server counter and '
       'reserves them', (tester) async {
     final server = FakeAssetServer()
-      ..seed(
-        _countersPath,
-        jsonEncode({
-          'last_series_id': 1,
-          'last_book_id': 1,
-          'last_level_id': 1,
-          'last_question_id': 100,
-        }),
-      );
+      ..seed(_countersPath, jsonEncode(_current.idCounters.toJson()));
     final levels = '{"levels":[{"id":1,"book_id":1,"category_name":"c",'
         '"level_order":1,"title":"L","questions":['
         '${_idLessQuestion('q1')},${_idLessQuestion('q2')},'
@@ -126,7 +118,22 @@ void main() {
     await tester.pumpAndSettle();
     final container =
         ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
-    container.read(savedBaselineProvider.notifier).state = _current;
+    final loaded = container.read(contentStateProvider);
+    container.read(savedBaselineProvider.notifier).state = loaded;
+
+    // Simulate another tab advancing the counter after the dashboard's
+    // initial sync, so the import must reserve against a newer server file.
+    server.seed(
+      _countersPath,
+      jsonEncode({
+        'last_series_id': 1,
+        'last_book_id': 1,
+        'last_level_id': 1,
+        'last_question_id': 100,
+      }),
+    );
+    expect(container.read(contentStateProvider).idCounters.question,
+        lessThan(100));
 
     await tester.tap(find.widgetWithText(FilledButton, 'Import').first);
     await tester.pumpAndSettle();

@@ -21,6 +21,9 @@ import '../../providers/history_providers.dart';
 import '../../providers/id_counters_sync_providers.dart';
 import '../../providers/validation_providers.dart';
 import '../../widgets/shared/save_export_actions.dart';
+import '../explorer/recent_edits.dart';
+import '../validation/validation_report_screen.dart';
+import 'dashboard_work.dart';
 
 /// Dashboard screen displaying aggregate content counts, health score,
 /// and action buttons for validation, import, and export.
@@ -86,8 +89,11 @@ class DashboardScreen extends ConsumerWidget {
                 const SizedBox(height: 20),
 
                 // Critical issues summary — yalnızca gerçekten error varken.
-                if (hasContent && errors.isNotEmpty)
+                if (hasContent && errors.isNotEmpty) ...[
                   _buildCriticalIssues(context, errors),
+                  const SizedBox(height: 16),
+                ],
+                if (hasContent && !isLoading) const DashboardActivity(),
               ],
             ),
           ),
@@ -355,75 +361,81 @@ class DashboardScreen extends ConsumerWidget {
         ? 'All validation checks passing'
         : '${parts.join(' · ')} need attention';
 
+    final badge = notice == null
+        ? SizedBox.square(
+            dimension: 80,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CircularProgressIndicator(
+                  value: score / 100.0,
+                  strokeWidth: 8,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                  valueColor: AlwaysStoppedAnimation<Color>(color),
+                ),
+                Center(
+                  child: Text(
+                    '${score.toInt()}%',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : null;
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('Health Score', style: Theme.of(context).textTheme.titleLarge),
+            if (notice != null) CoverageChip(notice: notice),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (notice != null) AssetCoverageDetails(notice: notice),
+        if (parts.isNotEmpty || notice == null)
+          Text(
+            summary,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+      ],
+    );
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Row(
-          children: [
-            if (notice != null)
-              Icon(
-                notice.state == AssetCheckState.pending
-                    ? Icons.hourglass_top
-                    : Icons.cloud_off_outlined,
-                color: scheme.onSurfaceVariant,
-                size: 36,
-              )
-            else
-              SizedBox(
-                width: 80,
-                height: 80,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    CircularProgressIndicator(
-                      value: score / 100.0,
-                      strokeWidth: 8,
-                      backgroundColor: scheme.surfaceContainerHighest,
-                      valueColor: AlwaysStoppedAnimation<Color>(color),
-                    ),
-                    Center(
-                      child: Text(
-                        '${score.toInt()}%',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: color,
-                            ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            const SizedBox(width: 24),
-            // Expanded olmadan dar pencerede satır taşıyordu.
-            Expanded(
-              child: Column(
+        padding: const EdgeInsets.all(20),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 320) {
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Health Score',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  if (notice != null)
-                    Semantics(liveRegion: true, child: Text(notice.message)),
-                  if (parts.isNotEmpty || notice == null)
-                    Text(
-                      summary,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  if (notice?.state == AssetCheckState.incomplete)
-                    TextButton.icon(
-                      onPressed: () => retryAssetChecks(ref),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Re-run asset checks'),
-                    ),
+                  if (badge != null) ...[badge, const SizedBox(height: 14)],
+                  details,
                 ],
-              ),
-            ),
-          ],
+              );
+            }
+            return Row(
+              children: [
+                if (badge != null) ...[badge, const SizedBox(width: 24)],
+                Expanded(child: details),
+                if (constraints.maxWidth >= 560)
+                  TextButton.icon(
+                    onPressed: () => context.go('/validation'),
+                    icon: const Icon(Icons.chevron_right),
+                    iconAlignment: IconAlignment.end,
+                    label: const Text('View report'),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -446,8 +458,24 @@ class DashboardScreen extends ConsumerWidget {
             icon: const Icon(Icons.account_tree_outlined),
             label: const Text('Open Explorer'),
           ),
+        if (hasContent && (ref.watch(totalCountsProvider)['levels'] ?? 0) > 0)
+          FilledButton.tonalIcon(
+            onPressed: isLoading
+                ? null
+                : () => chooseDashboardRecord(
+                    context,
+                    ref,
+                    'Levels',
+                    newQuestion: true,
+                  ),
+            icon: const Icon(Icons.add),
+            label: const Text('New question'),
+          ),
         FilledButton.tonalIcon(
-          onPressed: () => context.go('/validation'),
+          onPressed: () {
+            retryAssetChecks(ref);
+            context.go('/validation');
+          },
           icon: const Icon(Icons.verified),
           label: const Text('Validate All'),
         ),
@@ -723,6 +751,7 @@ class DashboardScreen extends ConsumerWidget {
       ref.read(savedBaselineProvider.notifier).state = mergedState;
     }
     ref.read(historyProvider.notifier).clear();
+    ref.read(recentEditsProvider.notifier).clear();
     ref.read(autoSaveControllerProvider.notifier).queueAllFiles();
 
     if (!context.mounted) return;
@@ -864,7 +893,7 @@ class DashboardScreen extends ConsumerWidget {
 }
 
 /// A card widget displaying a count with an icon and label.
-class _CountCard extends StatelessWidget {
+class _CountCard extends ConsumerWidget {
   const _CountCard({
     required this.label,
     required this.count,
@@ -876,30 +905,53 @@ class _CountCard extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 32, color: scheme.primary),
-            const SizedBox(height: 8),
-            Text(
-              '$count',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          ],
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: count > 0
+            ? () => chooseDashboardRecord(context, ref, label)
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 23, color: scheme.primary),
+                  const Spacer(),
+                  if (count > 0)
+                    Icon(
+                      Icons.arrow_forward,
+                      size: 17,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '$count',
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  label,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

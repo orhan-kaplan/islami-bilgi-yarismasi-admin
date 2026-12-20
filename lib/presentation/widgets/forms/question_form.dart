@@ -193,11 +193,12 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
         children: [
           Row(
             children: [
-              Text(
-                widget.question != null ? 'Edit Question' : 'New Question',
-                style: Theme.of(context).textTheme.headlineSmall,
+              Expanded(
+                child: Text(
+                  widget.question != null ? 'Edit Question' : 'New Question',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
               ),
-              const Spacer(),
               if (widget.question != null)
                 IconButton(
                   icon: const Icon(Icons.visibility_outlined),

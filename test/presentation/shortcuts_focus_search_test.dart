@@ -83,6 +83,47 @@ void main() {
     await teardownScope(tester);
   });
 
+  testWidgets('Explorer JSON shortcut and search reveal compact panels', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(510, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    await tester.tap(find.text('Explorer'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('Select an item to preview its JSON'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(container.read(searchFocusNodeProvider).hasFocus, isTrue);
+    expect(find.text('Search...'), findsOneWidget);
+    await teardownScope(tester);
+  });
+
+  testWidgets('search keeps JSON available on a wide Explorer', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await pumpApp(tester);
+    await tester.tap(find.text('Explorer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Toggle JSON Preview'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(container.read(searchFocusNodeProvider).hasFocus, isTrue);
+    expect(find.text('Select an item to preview its JSON'), findsOneWidget);
+    await teardownScope(tester);
+  });
+
   testWidgets('yardım dialogu Ctrl+S\'i sunucuya kayıt olarak da anlatır',
       (tester) async {
     await tester.pumpWidget(const MaterialApp(

@@ -9,7 +9,6 @@ import '../providers/content_providers.dart';
 import '../providers/feedback_content_providers.dart';
 import '../providers/game_config_providers.dart';
 import '../providers/history_providers.dart';
-import '../providers/search_providers.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/explorer/content_explorer_screen.dart';
 import '../screens/assets/assets_screen.dart';
@@ -327,9 +326,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                     }
                   },
                   onExportZip: exportZip,
-                  onFocusSearch: () {
-                    ref.read(searchFocusNodeProvider).requestFocus();
-                  },
+                  onFocusSearch: () => focusExplorerSearch(ref),
+                  onPreviewJson: () => toggleExplorerJson(ref),
                   onShowHelp: () => showShortcutsHelpDialog(context),
                   child: AppShell(navigationShell: navigationShell),
                 ),

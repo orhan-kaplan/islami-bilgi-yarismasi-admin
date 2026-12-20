@@ -33,96 +33,180 @@ class ValidationReportScreen extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(40),
-          child: Padding(
+      ),
+      body: Column(
+        children: [
+          Padding(
             padding: const EdgeInsets.only(bottom: 8, left: 16, right: 16),
-            child: Row(
-              children: [
-                _CountChip(
-                  icon: Icons.error,
-                  color: Theme.of(context).colorScheme.error,
-                  label: '${errors.length} Errors',
-                ),
-                const SizedBox(width: 12),
-                _CountChip(
-                  icon: Icons.warning,
-                  color: context.adminColors.warning,
-                  label: '${warnings.length} Warnings',
-                ),
-              ],
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (notice != null) CoverageChip(notice: notice),
+                  _CountChip(
+                    icon: Icons.error,
+                    color: Theme.of(context).colorScheme.error,
+                    label: '${errors.length} Errors',
+                  ),
+                  _CountChip(
+                    icon: Icons.warning,
+                    color: context.adminColors.warning,
+                    label: '${warnings.length} Warnings',
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
+          Expanded(
+            child: (errors.isEmpty && warnings.isEmpty)
+                ? Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: notice != null
+                          ? _AssetCheckNotice(notice, standalone: true)
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.check_circle,
+                                  size: 64,
+                                  color: context.adminColors.success,
+                                ),
+                                const SizedBox(height: 16),
+                                const Text(
+                                  'No validation issues found!',
+                                  style: TextStyle(fontSize: 18),
+                                ),
+                              ],
+                            ),
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      if (notice != null) ...[
+                        _AssetCheckNotice(notice),
+                        const SizedBox(height: 16),
+                      ],
+                      if (errors.isNotEmpty) ...[
+                        _SectionHeader(
+                          title: 'Errors (${errors.length})',
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        ...errors.map(
+                          (issue) => _IssueTile(
+                            issue: issue,
+                            editor: issueEditor(context, ref, issue),
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                      ],
+                      if (warnings.isNotEmpty) ...[
+                        _SectionHeader(
+                          title: 'Warnings (${warnings.length})',
+                          color: context.adminColors.warning,
+                        ),
+                        ...warnings.map(
+                          (issue) => _IssueTile(
+                            issue: issue,
+                            editor: issueEditor(context, ref, issue),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+          ),
+        ],
       ),
-      body: (errors.isEmpty && warnings.isEmpty)
-          ? Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: notice != null
-                    ? _AssetCheckNotice(notice, standalone: true)
-                    : Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.check_circle,
-                            size: 64,
-                            color: context.adminColors.success,
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'No validation issues found!',
-                            style: TextStyle(fontSize: 18),
-                          ),
-                        ],
-                      ),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (notice != null) ...[
-                  _AssetCheckNotice(notice),
-                  const SizedBox(height: 16),
-                ],
-                if (errors.isNotEmpty) ...[
-                  _SectionHeader(
-                    title: 'Errors (${errors.length})',
-                    color: Theme.of(context).colorScheme.error,
-                  ),
-                  ...errors.map(
-                    (issue) => _IssueTile(
-                      issue: issue,
-                      editor: issueEditor(context, ref, issue),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                ],
-                if (warnings.isNotEmpty) ...[
-                  _SectionHeader(
-                    title: 'Warnings (${warnings.length})',
-                    color: context.adminColors.warning,
-                  ),
-                  ...warnings.map(
-                    (issue) => _IssueTile(
-                      issue: issue,
-                      editor: issueEditor(context, ref, issue),
-                    ),
-                  ),
-                ],
-              ],
-            ),
     );
   }
 }
 
 /// Keep coverage visible even when the report has other issues.
+class CoverageChip extends StatelessWidget {
+  const CoverageChip({super.key, required this.notice});
+  final AssetCheckNotice notice;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = notice.state == AssetCheckState.pending;
+    final color = pending
+        ? Theme.of(context).colorScheme.primary
+        : context.adminColors.warning;
+    return Chip(
+      avatar: Icon(
+        pending ? Icons.hourglass_top : Icons.cloud_off_outlined,
+        size: 18,
+        color: color,
+      ),
+      label: Text(
+        pending ? 'Checking' : 'Incomplete',
+        style: TextStyle(color: color, fontWeight: FontWeight.w700),
+      ),
+      backgroundColor: color.withValues(alpha: .09),
+      side: BorderSide(color: color.withValues(alpha: .45)),
+    );
+  }
+}
+
+class AssetCoverageDetails extends ConsumerWidget {
+  const AssetCoverageDetails({
+    super.key,
+    required this.notice,
+    this.centered = false,
+  });
+  final AssetCheckNotice notice;
+  final bool centered;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        crossAxisAlignment: centered
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            notice.message,
+            textAlign: centered ? TextAlign.center : TextAlign.start,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: notice.state == AssetCheckState.pending
+                  ? Theme.of(context).colorScheme.primary
+                  : context.adminColors.warning,
+            ),
+          ),
+          for (final path in notice.folders)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                path,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(fontFamily: 'monospace'),
+              ),
+            ),
+          if (notice.state == AssetCheckState.incomplete)
+            TextButton.icon(
+              onPressed: () => retryAssetChecks(ref),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry checks'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AssetCheckNotice extends StatelessWidget {
   const _AssetCheckNotice(this.notice, {this.standalone = false});
 
   final AssetCheckNotice notice;
 
-  /// Boş rapor ortasında tek başına mı duruyor.
+  /// Center the notice when it is the only finding.
   final bool standalone;
 
   @override
@@ -132,11 +216,7 @@ class _AssetCheckNotice extends StatelessWidget {
         ? Theme.of(context).colorScheme.primary
         : context.adminColors.warning;
     final icon = pending ? Icons.hourglass_top : Icons.cloud_off_outlined;
-    final text = Text(
-      notice.message,
-      textAlign: standalone ? TextAlign.center : TextAlign.start,
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color),
-    );
+    final text = AssetCoverageDetails(notice: notice, centered: standalone);
 
     if (standalone) {
       return Column(

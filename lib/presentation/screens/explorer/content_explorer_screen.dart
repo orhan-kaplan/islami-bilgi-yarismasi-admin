@@ -9,6 +9,7 @@ import '../../providers/auto_save_providers.dart';
 import '../../providers/changelog_provider.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
+import '../../providers/search_providers.dart';
 import '../../widgets/forms/create_form_id.dart';
 import '../../widgets/shared/confirm_dialog.dart';
 import 'bulk_add_dialog.dart';
@@ -83,6 +84,27 @@ class CreateQuestion extends SelectedItem {
 
 final explorerSelectionProvider = StateProvider<SelectedItem?>((ref) => null);
 
+// The one-pane view can switch panels without destroying an unsaved form.
+enum _TreeMode { browse, edit, collapsed }
+
+final _treeModeProvider = StateProvider((ref) => _TreeMode.browse);
+
+void focusExplorerSearch(WidgetRef ref) {
+  ref.read(_treeModeProvider.notifier).state = _TreeMode.browse;
+  if (!ref.read(searchFocusNodeProvider).canRequestFocus) {
+    ref.read(jsonPreviewVisibleProvider.notifier).state = false;
+  }
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (ref.context.mounted) ref.read(searchFocusNodeProvider).requestFocus();
+  });
+  WidgetsBinding.instance.scheduleFrame();
+}
+
+void toggleExplorerJson(WidgetRef ref) {
+  final preview = ref.read(jsonPreviewVisibleProvider.notifier);
+  preview.state = !preview.state;
+}
+
 bool _isSameSelection(SelectedItem? a, SelectedItem? b) {
   if (identical(a, b)) return true;
   if (a == null || b == null) return false;
@@ -135,9 +157,9 @@ Future<bool> selectExplorerItem(
   WidgetRef ref,
   SelectedItem? item,
 ) async {
-  if (_isSameSelection(ref.read(explorerSelectionProvider), item)) return true;
+  final same = _isSameSelection(ref.read(explorerSelectionProvider), item);
 
-  if (ref.read(formDraftDirtyProvider)) {
+  if (!same && ref.read(formDraftDirtyProvider)) {
     final discard = await ConfirmDialog.show(
       context: context,
       title: 'Discard unsaved changes?',
@@ -151,7 +173,13 @@ Future<bool> selectExplorerItem(
     ref.read(formDraftDirtyProvider.notifier).state = false;
   }
 
-  ref.read(explorerSelectionProvider.notifier).state = item;
+  if (!same) ref.read(explorerSelectionProvider.notifier).state = item;
+  if (ref.read(_treeModeProvider) != _TreeMode.collapsed) {
+    ref.read(_treeModeProvider.notifier).state = _TreeMode.edit;
+  }
+  if (MediaQuery.sizeOf(context).width < 700) {
+    ref.read(jsonPreviewVisibleProvider.notifier).state = false;
+  }
   return true;
 }
 
@@ -167,14 +195,11 @@ class ContentExplorerScreen extends ConsumerStatefulWidget {
 class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
   double _treeWidth = 300;
 
-  static const double _minTreeWidth = 200;
+  static const double _minTreeWidth = 280;
   static const double _maxTreeWidth = 600;
-  static const double _jsonPreviewWidth = 300;
-  static const double _minJsonPreviewWidth = 180;
-
-  /// Dar pencerede tree + sabit JSON paneli EditPanel'i birkaç piksele
-  /// indiriyordu — formun kendi yatay padding'i tek başına 32px.
-  static const double _minEditPanelWidth = 300;
+  static const double _previewWidth = 300;
+  static const double _minEditWidth = 300;
+  static const double _dividerWidth = 6;
 
   void _onItemSelected(SelectedItem? item) {
     selectExplorerItem(context, ref, item);
@@ -241,24 +266,24 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     }
     if (!mounted) return;
 
-    // Push history state before adding questions
     final currentState = ref.read(contentStateProvider);
-    ref.read(historyProvider.notifier).pushState(currentState);
-
-    // Add each valid question to the selected level
-    final contentNotifier = ref.read(contentStateProvider.notifier);
-    for (var i = 0; i < questions.length; i++) {
-      contentNotifier.addQuestion(
-        selected.contentFile,
-        selected.levelId,
-        firstId == null ? questions[i] : questions[i].copyWith(id: firstId + i),
+    final levels = currentState.contentFiles[selected.contentFile];
+    if (levels == null || !levels.any((level) => level.id == selected.levelId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('The selected level is no longer available.')),
       );
+      return;
     }
-
-    if (!mounted) return;
-    // Toplu ekleme sessizce bitiyordu: kaç sorunun eklendiği hiçbir yerde
-    // yazmıyordu.
-    final count = questions.length;
+    ref.read(historyProvider.notifier).pushState(currentState);
+    final added = ref.read(contentStateProvider.notifier).addQuestions(
+      selected.contentFile,
+      selected.levelId,
+      [
+        for (final (i, question) in questions.indexed)
+          firstId == null ? question : question.copyWith(id: firstId + i),
+      ],
+    );
+    final count = added.length;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('$count question${count == 1 ? '' : 's'} added')),
     );
@@ -314,38 +339,6 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     );
   }
 
-  /// Resolves the side panel widths for [available] pixels, keeping the edit
-  /// form usable: the tree gives way first, then the JSON preview.
-  (double, double) _panelWidths({
-    required double available,
-    required bool jsonPreviewVisible,
-  }) {
-    final dividers = 6.0 + (jsonPreviewVisible ? 1.0 : 0.0);
-    var tree = _treeWidth.clamp(_minTreeWidth, _maxTreeWidth);
-    var json = jsonPreviewVisible ? _jsonPreviewWidth : 0.0;
-    var edit = available - dividers - tree - json;
-
-    if (edit < _minEditPanelWidth) {
-      final shrink = math.min(tree - _minTreeWidth, _minEditPanelWidth - edit);
-      if (shrink > 0) {
-        tree -= shrink;
-        edit += shrink;
-      }
-    }
-    if (edit < _minEditPanelWidth && json > 0) {
-      final shrink = math.min(
-        json - _minJsonPreviewWidth,
-        _minEditPanelWidth - edit,
-      );
-      if (shrink > 0) {
-        json -= shrink;
-        edit += shrink;
-      }
-    }
-
-    return (tree, json);
-  }
-
   @override
   Widget build(BuildContext context) {
     final selectedItem = ref.watch(explorerSelectionProvider);
@@ -354,159 +347,255 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     final isDirty = ref.watch(isDirtyProvider);
     final jsonPreviewVisible = ref.watch(jsonPreviewVisibleProvider);
 
-    return Column(
-      children: [
-        // Toolbar
-        Material(
-          elevation: 1,
-          child: Container(
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              border: Border(
-                bottom: BorderSide(color: Theme.of(context).dividerColor),
+    final treeMode = ref.watch(_treeModeProvider);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final single = width < 600;
+        final sidePreview = jsonPreviewVisible && !single;
+        final showTree =
+            (!jsonPreviewVisible || width >= 1200) &&
+            (single
+                ? treeMode == _TreeMode.browse
+                : width >= 900 || treeMode != _TreeMode.collapsed);
+        final showEditor = !single || (!showTree && !jsonPreviewVisible);
+        final treeWidth = single
+            ? width
+            : _treeWidth
+                  .clamp(
+                    _minTreeWidth,
+                    math.max(
+                      _minTreeWidth,
+                      width -
+                          _minEditWidth -
+                          _dividerWidth -
+                          (sidePreview ? _previewWidth + 1 : 0),
+                    ),
+                  )
+                  .toDouble();
+        final left = showTree && !single ? treeWidth + _dividerWidth : 0.0;
+        final right = sidePreview ? _previewWidth + 1 : 0.0;
+        return Column(
+          children: [
+            // Toolbar
+            Material(
+              elevation: 1,
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  border: Border(
+                    bottom: BorderSide(color: Theme.of(context).dividerColor),
+                  ),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final compact =
+                        constraints.maxWidth < (isDirty ? 960 : 580);
+                    final warning = context.adminColors.warning;
+                    final tiny = constraints.maxWidth < 300;
+                    return Row(
+                      children: [
+                        if ((!single || !showTree || selectedItem != null) &&
+                            (width < 900 ||
+                                (jsonPreviewVisible && width < 1200)))
+                          IconButton(
+                            tooltip: showTree
+                                ? (single ? 'Show editor' : 'Hide content tree')
+                                : 'Show content tree',
+                            icon: Icon(
+                              showTree
+                                  ? (single
+                                        ? Icons.edit_outlined
+                                        : Icons.menu_open)
+                                  : Icons.account_tree_outlined,
+                            ),
+                            onPressed: () {
+                              ref
+                                      .read(jsonPreviewVisibleProvider.notifier)
+                                      .state =
+                                  false;
+                              ref
+                                  .read(_treeModeProvider.notifier)
+                                  .state = showTree
+                                  ? (single
+                                        ? _TreeMode.edit
+                                        : _TreeMode.collapsed)
+                                  : _TreeMode.browse;
+                            },
+                          ),
+                        IconButton(
+                          icon: const Icon(Icons.home_outlined),
+                          tooltip: 'Show Explorer overview',
+                          onPressed: selectedItem == null && showEditor
+                              ? null
+                              : () => _onItemSelected(null),
+                        ),
+                        if (!tiny) ...[
+                          IconButton(
+                            icon: const Icon(Icons.undo),
+                            tooltip: 'Undo',
+                            onPressed: canUndo ? _handleUndo : null,
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.redo),
+                            tooltip: 'Redo',
+                            onPressed: canRedo ? _handleRedo : null,
+                          ),
+                        ] else
+                          PopupMenuButton<VoidCallback>(
+                            tooltip: 'History',
+                            icon: const Icon(Icons.history),
+                            onSelected: (action) => action(),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                enabled: canUndo,
+                                value: _handleUndo,
+                                child: const Text('Undo'),
+                              ),
+                              PopupMenuItem(
+                                enabled: canRedo,
+                                value: _handleRedo,
+                                child: const Text('Redo'),
+                              ),
+                            ],
+                          ),
+                        if (isDirty && compact)
+                          IconButton(
+                            tooltip: 'Unsaved changes',
+                            onPressed: () => _showChangelogDialog(context, ref),
+                            icon: Icon(Icons.history, color: warning),
+                          )
+                        else if (isDirty) ...[
+                          const SizedBox(width: 8),
+                          Icon(Icons.circle, size: 10, color: warning),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Unsaved changes',
+                            style: TextStyle(fontSize: 12, color: warning),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton.icon(
+                            onPressed: () => _showChangelogDialog(context, ref),
+                            icon: const Icon(Icons.history, size: 16),
+                            label: const Text('Changes'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: warning,
+                              textStyle: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
+                        const Spacer(),
+                        if (selectedItem is SelectedLevel)
+                          if (compact)
+                            IconButton(
+                              tooltip: 'Bulk Add Questions',
+                              onPressed: _handleBulkAdd,
+                              icon: const Icon(Icons.playlist_add),
+                            )
+                          else
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: FilledButton.icon(
+                                onPressed: _handleBulkAdd,
+                                icon: const Icon(Icons.playlist_add, size: 18),
+                                label: const Text('Bulk Add Questions'),
+                              ),
+                            ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.data_object,
+                            color: jsonPreviewVisible
+                                ? Theme.of(context).colorScheme.primary
+                                : null,
+                          ),
+                          tooltip: 'Toggle JSON Preview',
+                          onPressed: () => toggleExplorerJson(ref),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < (isDirty ? 920 : 500);
-                final warning = context.adminColors.warning;
-                return Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.home_outlined),
-                      tooltip: 'Show Explorer overview',
-                      onPressed: selectedItem == null
-                          ? null
-                          : () => _onItemSelected(null),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.undo),
-                      tooltip: 'Undo',
-                      onPressed: canUndo ? _handleUndo : null,
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.redo),
-                      tooltip: 'Redo',
-                      onPressed: canRedo ? _handleRedo : null,
-                    ),
-                    if (isDirty && compact)
-                      IconButton(
-                        tooltip: 'Unsaved changes',
-                        onPressed: () => _showChangelogDialog(context, ref),
-                        icon: Icon(Icons.history, color: warning),
-                      )
-                    else if (isDirty) ...[
-                      const SizedBox(width: 8),
-                      Icon(Icons.circle, size: 10, color: warning),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Unsaved changes',
-                        style: TextStyle(fontSize: 12, color: warning),
+            // Keep both panels mounted across breakpoints. Offstage views
+            // cannot receive Tab focus, and hidden forms keep their draft.
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    width: treeWidth,
+                    child: Visibility(
+                      visible: showTree,
+                      maintainState: true,
+                      child: TreePanel(
+                        onItemSelected: _onItemSelected,
+                        selectedItem: selectedItem,
                       ),
-                      const SizedBox(width: 8),
-                      TextButton.icon(
-                        onPressed: () => _showChangelogDialog(context, ref),
-                        icon: const Icon(Icons.history, size: 16),
-                        label: const Text('Changes'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: warning,
-                          textStyle: const TextStyle(fontSize: 12),
-                        ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    left: left,
+                    right: right,
+                    child: Visibility(
+                      visible: showEditor,
+                      maintainState: true,
+                      child: EditPanel(
+                        selectedItem: selectedItem,
+                        onDeleted: _onItemDeleted,
+                        onCreated: _onItemCreated,
                       ),
-                    ],
-                    const Spacer(),
-                    if (selectedItem is SelectedLevel)
-                      if (compact)
-                        IconButton(
-                          tooltip: 'Bulk Add Questions',
-                          onPressed: _handleBulkAdd,
-                          icon: const Icon(Icons.playlist_add),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: FilledButton.icon(
-                            onPressed: _handleBulkAdd,
-                            icon: const Icon(Icons.playlist_add, size: 18),
-                            label: const Text('Bulk Add Questions'),
+                    ),
+                  ),
+                  if (left > 0)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: treeWidth,
+                      width: _dividerWidth,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.resizeColumn,
+                        child: GestureDetector(
+                          onHorizontalDragUpdate: (details) {
+                            setState(() {
+                              _treeWidth = (treeWidth + details.delta.dx)
+                                  .clamp(_minTreeWidth, _maxTreeWidth)
+                                  .toDouble();
+                            });
+                          },
+                          child: ColoredBox(
+                            color: Theme.of(context).dividerColor,
                           ),
                         ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.data_object,
-                        color: jsonPreviewVisible
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
-                      ),
-                      tooltip: 'Toggle JSON Preview',
-                      onPressed: () {
-                        ref.read(jsonPreviewVisibleProvider.notifier).state =
-                            !jsonPreviewVisible;
-                      },
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-        // Main content area
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final (treeWidth, jsonWidth) = _panelWidths(
-                available: constraints.maxWidth,
-                jsonPreviewVisible: jsonPreviewVisible,
-              );
-
-              return Row(
-                children: [
-                  SizedBox(
-                    width: treeWidth,
-                    child: TreePanel(
-                      onItemSelected: _onItemSelected,
-                      selectedItem: selectedItem,
-                    ),
-                  ),
-                  MouseRegion(
-                    cursor: SystemMouseCursors.resizeColumn,
-                    child: GestureDetector(
-                      onHorizontalDragUpdate: (details) {
-                        setState(() {
-                          _treeWidth = (treeWidth + details.delta.dx).clamp(
-                            _minTreeWidth,
-                            _maxTreeWidth,
-                          );
-                        });
-                      },
-                      child: Container(
-                        width: 6,
-                        color: Theme.of(context).dividerColor,
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: EditPanel(
-                      selectedItem: selectedItem,
-                      onDeleted: _onItemDeleted,
-                      onCreated: _onItemCreated,
+                  if (jsonPreviewVisible)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      width: single ? width : right,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            left: BorderSide(
+                              color: Theme.of(context).dividerColor,
+                            ),
+                          ),
+                        ),
+                        child: JsonPreviewPanel(selectedItem: selectedItem),
+                      ),
                     ),
-                  ),
-                  if (jsonPreviewVisible) ...[
-                    const VerticalDivider(thickness: 1, width: 1),
-                    SizedBox(
-                      width: jsonWidth,
-                      child: JsonPreviewPanel(selectedItem: selectedItem),
-                    ),
-                  ],
                 ],
-              );
-            },
-          ),
-        ),
-      ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

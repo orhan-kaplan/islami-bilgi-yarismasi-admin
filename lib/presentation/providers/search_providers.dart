@@ -41,6 +41,12 @@ class DebouncedSearchQuery extends StateNotifier<String> {
     });
   }
 
+  /// Apply a submitted search immediately so Enter never opens a stale result.
+  void submit(String raw) {
+    _timer?.cancel();
+    state = raw.trim();
+  }
+
   @override
   void dispose() {
     _timer?.cancel();

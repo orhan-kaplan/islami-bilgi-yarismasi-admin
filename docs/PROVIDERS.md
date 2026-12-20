@@ -93,7 +93,8 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 | Level | `updateLevel(String, LevelModel)` | Level'ı günceller |
 | Level | `deleteLevel(String, int)` | Level ve sorularını siler, kalanları 1..N yeniden numaralar (`level_order` boşluğu error olur ve dosyanın kaydını bloklardı) |
 | Level | `reorderLevels(String, List<int>)` | Level sıralaması |
-| Question | `addQuestion(String, int, QuestionModel)` → `int?` | Yeni soru ekler ve ID'sini döndürür (content dosyası yoksa `null`). Taşıdığı ID yalnızca `acceptReservedIds` ile rezerve edilmişse ve kullanımda değilse korunur; aksi halde taze `nextQuestionId` atanır (eski bir export'tan yapıştırılan ID silinmiş bir soruya ait olabilir) |
+| Question | `addQuestions(String, int, List<QuestionModel>)` → `List<int>` | Soruları tek state güncellemesinde ekler ve ID listesini döndürür. Liste boşsa, içerik dosyası veya bölüm yoksa işlem yapmadan boş liste döner |
+| Question | `addQuestion(String, int, QuestionModel)` → `int?` | Yeni soru ekler ve ID'sini döndürür (content dosyası veya bölüm yoksa `null`). Taşıdığı ID yalnızca `acceptReservedIds` ile rezerve edilmişse ve kullanımda değilse korunur; aksi halde taze `nextQuestionId` atanır (eski bir export'tan yapıştırılan ID silinmiş bir soruya ait olabilir) |
 | Question | `updateQuestion(String, int, int, QuestionModel)` | Soruyu günceller; slot mevcut ID'sini korur (formlar ID'siz model üretir) |
 | Question | `deleteQuestion(String, int, int)` | Soruyu siler |
 | Reward | `addReward(RewardModel)` | Yeni ödül ekler |
@@ -174,6 +175,15 @@ autoSaveControllerProvider + feedbackAutoSaveProvider + gameConfigAutoSaveProvid
 ---
 
 ### Dashboard Provider'ları
+
+#### `lastServerSaveProvider` ve `lastFullValidationProvider`
+
+- `lastServerSaveProvider` (`StateProvider<DateTime?>`) içerik, feedback ve oyun ayarlarının başarılı sunucu kayıtlarını uygulama açılışından itibaren izler. İlk yükleme kayıt sayılmaz.
+- `lastFullValidationProvider` (`Provider<DateTime?>`) güncel doğrulama sonuçları hesaplandığında zamanı verir. Görsel denetimi sürüyor, atlanmış veya eksikse `null` döner. Her iki zaman bilgisi de oturum sonunda silinir.
+
+#### `recentEditsProvider`
+
+`screens/explorer/recent_edits.dart` içindeki `StateNotifierProvider<RecentEdits, List<ExplorerRecordKey>>` uygulama açılışından itibaren geçmişe yansıyan değişiklikleri izler. En son düzenlenen beş farklı kaydın yalnızca türü ve kalıcı ID'si aynı origin'in `localStorage` alanına (`iby.admin.recent.v1`) yazılır. Depolama kullanılamıyorsa liste bellekte tutulur. Başarılı Dashboard importu listeyi temizler. `explorerRecords` silinmiş veya kimliği belirsiz kayıtları atlar ve soru indeksini güncel içerikten bulur.
 
 #### `totalCountsProvider`
 - **Tip**: `Provider<Map<String, int>>`
@@ -281,7 +291,7 @@ final books = ref.watch(booksForSeriesProvider(seriesId));
 - **Tip**: `StateNotifierProvider<DebouncedSearchQuery, String>`
 - **Dosya**: `search_providers.dart`
 - **Bağımlılık**: `searchQueryProvider`
-- **Açıklama**: Sorguyu `trim()` eder ve yazma `searchDebounce` (200 ms) boyunca durunca yayar. Sorgu temizlenince (boş) gecikmesiz `''` olur.
+- **Açıklama**: Sorguyu `trim()` eder ve yazma `searchDebounce` (200 ms) boyunca durunca yayar. Arama alanında Enter veya ↓ ile `submit` beklemeyi atlar. Sorgu temizlenince (boş) gecikmesiz `''` olur.
 
 ### `searchResultProvider`
 - **Tip**: `Provider<SearchResult?>`
@@ -483,7 +493,7 @@ if (restored != null) {
 - **Açıklama**: Auto-load durumunu (`idle`/`loading`/`loaded`/`failed`) notifier'a dokunmadan okumak için kolaylık provider'ı
 
 ### `explorerSelectionProvider`
-`screens/explorer/content_explorer_screen.dart` içindeki `StateProvider<SelectedItem?>` seçimi Explorer ve Validation ekranları arasında paylaşır. `selectExplorerItem` başka bir öğeye geçmeden önce `formDraftDirtyProvider` üzerinden taslak kontrolü yapar. `null` genel bakışı açar.
+`screens/explorer/content_explorer_screen.dart` içindeki `StateProvider<SelectedItem?>` seçimi Dashboard, Explorer ve Validation ekranları arasında paylaşır. `selectExplorerItem` başka bir öğeye geçmeden önce `formDraftDirtyProvider` üzerinden taslak kontrolü yapar. `null` genel bakışı açar.
 
 ### `formDraftDirtyProvider`
 - **Tip**: `StateProvider<bool>`

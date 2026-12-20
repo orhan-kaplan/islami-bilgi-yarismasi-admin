@@ -5,9 +5,11 @@ import 'core/theme/admin_theme.dart';
 import 'presentation/providers/auto_load_providers.dart';
 import 'presentation/providers/auto_save_providers.dart';
 import 'presentation/providers/connectivity_providers.dart';
+import 'presentation/providers/dashboard_providers.dart';
 import 'presentation/providers/feedback_auto_save_providers.dart';
 import 'presentation/providers/game_config_auto_save_providers.dart';
 import 'presentation/router/app_router.dart';
+import 'presentation/screens/explorer/recent_edits.dart';
 
 void main() {
   runApp(
@@ -32,6 +34,9 @@ class AdminApp extends ConsumerWidget {
     ref.watch(autoSaveControllerProvider);
     ref.watch(feedbackAutoSaveProvider);
     ref.watch(gameConfigAutoSaveProvider);
+    // Keep tracking committed edits and saves even when Explorer is hidden.
+    ref.watch(recentEditsProvider.notifier);
+    ref.watch(lastServerSaveProvider.notifier);
 
     return MaterialApp.router(
       title: 'İlim Yolculuğu Admin',

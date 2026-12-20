@@ -4,11 +4,19 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:web/web.dart' as web;
+import 'package:islami_bilgi_yarismasi_admin/data/models/level_model.dart';
+import 'package:islami_bilgi_yarismasi_admin/data/models/series_model.dart';
+import 'package:islami_bilgi_yarismasi_admin/presentation/providers/auto_save_providers.dart';
+import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
+import 'package:islami_bilgi_yarismasi_admin/presentation/screens/explorer/content_explorer_screen.dart';
+
 import 'package:islami_bilgi_yarismasi_admin/core/theme/admin_theme.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/book_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/content_state.dart';
@@ -175,6 +183,221 @@ void main() {
       await teardownScope(tester);
     },
   );
+
+  testWidgets('dashboard counters open a searchable record list', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const DashboardScreen()),
+        GoRoute(path: '/explorer', builder: (_, _) => const Text('Editor')),
+      ],
+    );
+    addTearDown(router.dispose);
+    await pumpDashboard(tester, state: quizState(), router: router);
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(DashboardScreen)),
+      listen: false,
+    );
+    await tester.tap(find.text('Books'));
+    await tester.pumpAndSettle();
+    expect(find.text('Book 1'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'unknown');
+    await tester.pump();
+    expect(find.text('Book 1'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'BOOK');
+    await tester.pump();
+    await tester.tap(find.text('Book 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Editor'), findsOneWidget);
+    expect((scope.read(explorerSelectionProvider) as SelectedBook).bookId, 1);
+    await teardownScope(tester);
+  });
+
+  testWidgets('quick creation targets the chosen level', (tester) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const DashboardScreen()),
+        GoRoute(path: '/explorer', builder: (_, _) => const Text('Editor')),
+      ],
+    );
+    addTearDown(router.dispose);
+    await pumpDashboard(
+      tester,
+      state: quizState().copyWith(
+        contentFiles: const {
+          'book_1.json': [
+            LevelModel(
+              id: 42,
+              bookId: 1,
+              categoryName: 'Topic',
+              levelOrder: 1,
+              title: 'Choose this level',
+              unlockScore: 0,
+              questions: [],
+            ),
+          ],
+        },
+      ),
+      router: router,
+    );
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(DashboardScreen)),
+      listen: false,
+    );
+    await tester.tap(find.text('New question'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose this level'));
+    await tester.pumpAndSettle();
+    final selected = scope.read(explorerSelectionProvider) as CreateQuestion;
+    expect(selected.levelId, 42);
+    expect(selected.contentFile, 'book_1.json');
+    await teardownScope(tester);
+  });
+
+  testWidgets(
+    'work status distinguishes pending files and incomplete coverage',
+    (tester) async {
+      final current = quizState().copyWith(idCounters: quizState().usedIds);
+      await pumpDashboard(tester, state: current, connected: true);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(DashboardScreen)),
+        listen: false,
+      );
+      scope.read(savedBaselineProvider.notifier).state = current;
+      scope
+          .read(contentStateProvider.notifier)
+          .updateBook(book.copyWith(title: 'Changed book'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 pending file'), findsOneWidget);
+      expect(find.text('Last server save'), findsOneWidget);
+      expect(find.text('Last full validation'), findsOneWidget);
+      expect(find.text('Incomplete'), findsOneWidget);
+      expect(find.text('images/book_1'), findsOneWidget);
+      await teardownScope(tester);
+    },
+  );
+
+  testWidgets(
+    'recent edits persist only IDs and resolve live titles across scopes',
+    (tester) async {
+      const key = 'iby.admin.recent.v1';
+      final storage = web.window.localStorage;
+      storage.removeItem(key);
+      addTearDown(() => storage.removeItem(key));
+      await pumpDashboard(
+        tester,
+        state: quizState().copyWith(books: [
+          book,
+          book.copyWith(id: 2, title: 'Untouched book', contentFile: 'book_2.json'),
+        ]),
+      );
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(DashboardScreen)),
+        listen: false,
+      );
+      scope
+          .read(historyProvider.notifier)
+          .pushState(scope.read(contentStateProvider));
+      scope
+          .read(contentStateProvider.notifier)
+          .updateBook(book.copyWith(title: 'Private title'));
+      await tester.pumpAndSettle();
+      expect(find.text('Private title'), findsOneWidget);
+      expect(find.text('Untouched book'), findsNothing);
+      await teardownScope(tester);
+      expect(storage.getItem(key), contains('Book'));
+      expect(storage.getItem(key), isNot(contains('Private title')));
+      await pumpDashboard(
+        tester,
+        state: quizState().copyWith(
+          books: [book.copyWith(title: 'Current title')],
+        ),
+      );
+      expect(find.text('Current title'), findsOneWidget);
+      await teardownScope(tester);
+      await pumpDashboard(
+        tester,
+        state: quizState().copyWith(books: [book.copyWith(id: 2)]),
+      );
+      expect(find.text('Book 1'), findsNothing);
+      await teardownScope(tester);
+    },
+  );
+
+  testWidgets('a 360px window leaves room for the entire incomplete chip', (
+    tester,
+  ) async {
+    // The persistent navigation rail occupies another 81px.
+    tester.view.physicalSize = const Size(279, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpDashboard(tester, state: quizState(), connected: true);
+    final chip = find.widgetWithText(Chip, 'Incomplete');
+    final label = tester.renderObject<RenderParagraph>(find.text('Incomplete'));
+    expect(tester.getSize(chip).width,
+        greaterThanOrEqualTo(label.getMaxIntrinsicWidth(double.infinity) + 32));
+    await teardownScope(tester);
+  });
+
+  testWidgets('resuming a draft reveals the editor behind narrow JSON', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final router = GoRouter(
+      initialLocation: '/explorer',
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (_, _, shell) => Scaffold(body: shell),
+          branches: [
+            StatefulShellBranch(routes: [
+              GoRoute(path: '/', builder: (_, _) => const DashboardScreen()),
+            ]),
+            StatefulShellBranch(routes: [
+              GoRoute(path: '/explorer', builder: (_, _) => const ContentExplorerScreen()),
+            ]),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    final state = quizState().copyWith(series: const [
+      SeriesModel(id: 1, name: 'Group', sortOrder: 1, isLocked: false, iconEmoji: 'G'),
+    ]);
+    await pumpDashboard(tester, state: state, router: router);
+    await tester.tap(find.text('Group'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Group'), 'Draft title');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Toggle JSON Preview'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextFormField, 'Draft title'), findsNothing);
+    router.go('/');
+    await tester.pumpAndSettle();
+    final resume = find.text('Resume unsaved form');
+    await tester.ensureVisible(resume);
+    await tester.pumpAndSettle();
+    await tester.tap(resume);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextFormField, 'Draft title'), findsOneWidget);
+    expect(find.text('Discard unsaved changes?'), findsNothing);
+    await teardownScope(tester);
+  });
+
+  testWidgets('a stale draft flag offers no resume without a selection', (
+    tester,
+  ) async {
+    await pumpDashboard(tester, state: quizState());
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(DashboardScreen)), listen: false,
+    );
+    scope.read(formDraftDirtyProvider.notifier).state = true;
+    await tester.pumpAndSettle();
+    expect(find.text('Resume unsaved form'), findsNothing);
+    await teardownScope(tester);
+  });
 
   group('health score summary', () {
     testWidgets('warning-only issues do not render an empty Critical Issues card',

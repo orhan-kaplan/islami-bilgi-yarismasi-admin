@@ -211,13 +211,18 @@ final missingAssetValidationProvider = FutureProvider<List<ValidationIssue>>(
 
 enum AssetCheckState { pending, offline, incomplete }
 
-typedef AssetCheckNotice = ({AssetCheckState state, String message});
+typedef AssetCheckNotice = ({
+  AssetCheckState state,
+  String message,
+  List<String> folders,
+});
 
 /// Null means every referenced directory was checked.
 final assetCheckNoticeProvider = Provider<AssetCheckNotice?>((ref) {
   if (!ref.watch(isServerConnectedProvider)) {
     return (
       state: AssetCheckState.offline,
+      folders: const [],
       message:
           'Asset checks skipped — connect the asset server to verify images.',
     );
@@ -225,11 +230,16 @@ final assetCheckNoticeProvider = Provider<AssetCheckNotice?>((ref) {
   final check = ref.watch(assetInspectionProvider);
   final warnings = ref.watch(missingAssetValidationProvider);
   if (check.isLoading || warnings.isLoading) {
-    return (state: AssetCheckState.pending, message: 'Checking assets…');
+    return (
+      state: AssetCheckState.pending,
+      folders: const [],
+      message: 'Checking assets…',
+    );
   }
   if (check.hasError || warnings.hasError) {
     return (
       state: AssetCheckState.incomplete,
+      folders: const [],
       message: 'Asset checks incomplete — retry to verify images.',
     );
   }
@@ -237,7 +247,8 @@ final assetCheckNoticeProvider = Provider<AssetCheckNotice?>((ref) {
   if (folders.isEmpty) return null;
   return (
     state: AssetCheckState.incomplete,
-    message: 'Asset checks incomplete — could not list ${folders.join(', ')}.',
+    message: 'Asset checks incomplete — could not list these folders.',
+    folders: folders,
   );
 });
 

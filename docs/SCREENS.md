@@ -49,7 +49,8 @@ StatefulShellRoute.indexedStack(
 | `Ctrl/Cmd + Shift + Z` | Redo (metin alanı dışında) |
 | `Ctrl/Cmd + S` | Server bağlıysa: tüm bekleyenleri sunucuya yazar (`saveAllToServerWithFeedback`) / Bağlı değilse: Export ZIP |
 | `Ctrl/Cmd + E` | Export ZIP (`exportZipDownload`) |
-| `Ctrl/Cmd + F` | Arama alanına focus |
+| `Ctrl/Cmd + F` | Explorer ağacını gösterir ve arama alanına odaklanır |
+| `Ctrl + Alt + P` / `Cmd + Option + P` | Explorer JSON önizlemesini açar veya kapatır |
 | `?` | Kısayollar yardım dialogu (metin alanı dışında) |
 
 Metin alanı aktifken undo/redo/? kısayolları bastırılır (native text editing korunur).
@@ -74,7 +75,10 @@ Unsaved changes varken tarayıcı sekmesini kapatmaya çalışıldığında nati
 Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
 
 **Gösterilen bilgiler:**
-- Series, Books, Levels ve Questions sayaçları kullanılabilir genişliğe göre dört, iki veya tek sütunda gösterilir
+- Series, Books, Levels ve Questions sayaçları kullanılabilir genişliğe göre dört, iki veya tek sütunda gösterilir. Sayaca tıklayarak başlık, yol veya ID ile kayıt aranabilir ve seçilen kayıt Explorer'da açılabilir
+- "New question" bölüm seçiminin ardından yeni soru formunu açar
+- "Session activity" bekleyen dosyaları, kayıt hatalarını ve oturumdaki son sunucu kaydı ile tam doğrulamanın saatlerini gösterir. Denetim eksikken bulunan kayıp görsel sayısı alt sınır olarak verilir. "Resume unsaved form" gizlenmiş düzenleyiciyi taslağı koruyarak açar
+- "Recently edited" Explorer genel bakışıyla aynı son düzenlemeleri gösterir
 - İçerik varsa Health Score kartı hata ve uyarı sayılarını gösterir. Görsel denetimi sürerken, sunucu çevrimdışıyken veya denetim eksik kaldığında yüzde ve başarı mesajı yerine denetim durumu görünür. Eksik denetim "Re-run asset checks" ile tekrarlanabilir
 - Auto-load durumu (loading banner, failed banner with retry). Failed banner
   hatanın kendisini de gösterir; `/api/health` cevap verdiyse "sunucuyu başlat"
@@ -88,7 +92,7 @@ Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
 - "Import" butonu → file_picker ile ZIP/JSON seçimi → `ZipImporter` → state güncelleme
   - ERROR seviyesinde import issue varsa hiçbir şey uygulanmaz ("Import Blocked")
   - Kaydedilmemiş değişiklik varsa önce onay sorulur: import mevcut state'i ezer
-    **ve** undo geçmişini temizler, iptal edilirse hiçbir şey değişmez
+    **ve** undo geçmişiyle son düzenlemeleri temizler, iptal edilirse hiçbir şey değişmez
   - Okunamayan dosya / desteklenmeyen tür / birden çok ZIP seçimi sessizce
     düşmez: SnackBar ya da "Import Issues" listesinde bildirilir
   - Sonuçta hangi dosyaların değiştiği ve undo geçmişinin silindiği söylenir
@@ -107,6 +111,8 @@ Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
 **Kullandığı provider'lar:**
 - `autoLoadProvider` / `autoLoadErrorProvider` — Auto-load durumu ve hata detayı
 - `totalCountsProvider` — Aggregate sayılar
+- `lastServerSaveProvider`, `lastFullValidationProvider` — Oturumdaki kayıt ve denetim saatleri
+- `recentEditsProvider` — Son düzenlemeler
 - `healthScoreProvider` / `assetCheckNoticeProvider` — Sağlık skoru ve görsel denetimi durumu
 - `validationErrorsProvider` / `validationWarningsProvider` — Sorun listeleri
 - `contentStateProvider` — Import/export için state erişimi
@@ -118,18 +124,18 @@ Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
 
 Master-detail layout ile içerik ağacını görüntüler ve düzenler.
 
-**Layout:**
-```
-Column
-├── Toolbar (overview, undo, redo, unsaved indicator, bulk add, JSON preview toggle)
-└── Row
-    ├── TreePanel (sol, resizable 200-600px) — Hiyerarşik ağaç + arama + drag-drop
-    ├── Resizable Divider (sürüklenebilir)
-    ├── EditPanel (orta, Expanded) — ExplorerOverview veya seçili öğenin düzenleme formu
-    └── JsonPreviewPanel (sağ, 180–300px, opsiyonel) — Seçili öğenin JSON çıktısı
-```
+**Panel düzeni**
 
-Düzenleme alanı 300 pikselin altına indiğinde önce ağaç, ardından açıksa JSON önizlemesi daraltılır.
+Gezinme çubuğundan sonra Explorer'a kalan genişlik kullanılır. Panel değiştirirken düzenleme taslağı korunur.
+
+| Genişlik (mantıksal piksel) | Görünen paneller |
+|---|---|
+| 600'den az | Ağaç, düzenleyici veya JSON önizlemesinden biri |
+| 600–899 | Düzenleyici ve daraltılabilir ağaç. JSON açıldığında ağacın yerini alır |
+| 900–1199 | Düzenleyici ve ağaç. JSON açıldığında ağacın yerini alır |
+| 1200 ve üzeri | Ağaç, düzenleyici ve isteğe bağlı JSON önizlemesi |
+
+Yan yana düzende ağaç, düzenleyiciye en az 300 piksel kalacak şekilde 280–600 piksel arasında ayarlanabilir. JSON önizlemesi 300 piksel genişliğindedir.
 
 **Toolbar özellikleri:**
 - Undo/Redo butonları (canUndo/canRedo durumuna göre aktif/pasif)
@@ -141,7 +147,8 @@ Düzenleme alanı 300 pikselin altına indiğinde önce ağaç, ardından açık
 **Arama:**
 - TreePanel üstünde arama alanı (Ctrl+F ile focus, "Clear search" ile temizleme)
 - Türkçe-duyarlı case-insensitive arama; sorgu trim edilir ve yazma 200 ms durunca uygulanır (`debouncedSearchQueryProvider`)
-- Sadece eşleşen öğeler ve ataları gösterilir
+- Sadece eşleşen öğeler ve ataları gösterilir. Arama alanında ↓ ve Enter beklemeden sorguyu uygular ve kapalı dalları açarak ilk eşleşmeye gider. Enter ayrıca formu açar
+- Ağaçta ↑/↓ görünür satırlar arasında gezinir. → dalı açar veya ilk çocuğa gider. ← dalı kapatır veya üst öğeye gider. Enter odaktaki kaydı açar
 - Eşleşen öğeler highlight edilir (bold + primary color)
 
 **Drag & Drop:**
@@ -150,11 +157,11 @@ Düzenleme alanı 300 pikselin altına indiğinde önce ağaç, ardından açık
 - Arama aktifken drag devre dışı
 
 **Kullanıcı etkileşimleri:**
-- Ağaçta öğe seçimi → sağ panelde form açılır (açık formda kaydedilmemiş taslak değişiklik varsa `formDraftDirtyProvider` üzerinden önce "Discard unsaved changes?" onayı istenir)
+- Ağaçta öğe seçimi → düzenleyicide form açılır (açık formda kaydedilmemiş taslak değişiklik varsa `formDraftDirtyProvider` üzerinden önce "Discard unsaved changes?" onayı istenir)
 - Form üzerinden CRUD işlemleri (history push ile undo desteği; Undo/Redo sonrası açık formlar `didUpdateWidget` ile alanlarını anında tazeler)
 - Soru formunda "Preview" butonu (`QuestionDraftController`) henüz kaydedilmemiş canlı taslak alanlarını önizler
 - Sıralama değiştirme (drag-drop)
-- Toplu soru ekleme (Bulk Add): bağlıyken tüm aralık sunucuda tek koşullu yazmayla rezerve edilir, rezerve edilemezse hiçbir soru eklenmez
+- Toplu soru ekleme (Bulk Add): bağlıyken tüm aralık sunucuda tek koşullu yazmayla rezerve edilir, rezerve edilemezse hiçbir soru eklenmez. Sorular `addQuestions` ile tek işlemde eklenir
 - Yeni soru oluşturma (`EditPanel`): bağlıyken ID önce sunucuda rezerve edilir, edilemezse soru oluşturulmaz
 - JSON preview görüntüleme
 - Panel genişliği ayarlama (divider sürükleme)
@@ -203,14 +210,15 @@ class CreateBook extends SelectedItem { final int seriesId; }
 class CreateLevel extends SelectedItem { final String contentFile; final int bookId; }
 class CreateQuestion extends SelectedItem { final String contentFile; final int levelId; }
 ```
-`null` → `ExplorerOverview` açılır. "New series" ve en az bir seri varsa "New book" oluşturma formlarını açar. "Recently edited" geri alma geçmişinden hâlâ mevcut olan en fazla beş farklı seri, kitap, bölüm veya kimlikli soruyu listeler.
+`null` → `ExplorerOverview` açılır. "New series" ve en az bir seri varsa "New book" oluşturma formlarını açar. "Recently edited" güncel içerikte tekil kimliğiyle bulunabilen son beş farklı seri, kitap, bölüm veya soruyu listeler.
 Ağaçtaki `+` butonları (Add Series / Add Book / Add Level / Add Question) ilgili
 `Create*` variant'ını seçer.
 
 **Kullandığı provider'lar:**
 - `contentStateProvider` — CRUD işlemleri
 - `explorerSelectionProvider` — Seçili öğe veya oluşturma formu
-- `historyProvider` — Undo/redo ve son düzenlemeler
+- `historyProvider` — Undo/redo
+- `recentEditsProvider` — Son düzenlemeler
 - `canUndoProvider`, `canRedoProvider` — Buton durumları
 - `isDirtyProvider` — Unsaved indicator
 - `jsonPreviewVisibleProvider` — JSON panel toggle
@@ -405,8 +413,8 @@ Tüm validasyon sonuçlarını detaylı gösterir.
 - Error bölümü: Kırmızı ikonlu error listesi
 - Warning bölümü: Turuncu ikonlu warning listesi
 - Her issue: sourceFile, jsonPath, message
-- Toplam error/warning sayıları (AppBar chip'leri)
-- Görsel denetiminin sürdüğü, atlandığı veya eksik kaldığı hem boş raporda hem de sorun listesinin üstünde belirtilir. Listelenemeyen dizinler bildirime eklenir. Başarı mesajı tüm denetimler tamamlanıp sorun kalmadığında gösterilir
+- AppBar hata ve uyarı sayılarının yanında denetim sürerken "Checking", denetim tamamlanamadığında "Incomplete" gösterir
+- Görsel denetiminin sürdüğü, atlandığı veya eksik kaldığı hem boş raporda hem de sorun listesinin üstünde belirtilir. Listelenemeyen dizinler ayrı satırlarda gösterilir. Eksik denetim "Retry checks" ile yeniden başlatılabilir. Başarı mesajı tüm denetimler tamamlanıp sorun kalmadığında gösterilir
 
 **Kullanıcı etkileşimleri:**
 - `issue_editor.dart` dizi indekslerini kaynak dosyanın özgün sırasına göre çözer. Tek bir hedef belirlenebiliyorsa seri, kitap, bölüm ve sorular "Edit in Explorer" ile açılır. Kaydedilmemiş taslak varsa `selectExplorerItem` seçimi değiştirmeden önce onay ister. Seçim başarılı olunca arama temizlenir. Hadis ve ödüller kendi düzenleme diyaloglarında açılır

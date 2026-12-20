@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/search_providers.dart';
 import '../../widgets/tree/content_tree.dart';
+import '../../widgets/tree/tree_keyboard.dart';
 import 'content_explorer_screen.dart';
 
 /// Left panel of the Content Explorer that wraps the content tree widget.
 class TreePanel extends ConsumerStatefulWidget {
-  const TreePanel({
-    super.key,
-    required this.onItemSelected,
-    this.selectedItem,
-  });
+  const TreePanel({super.key, required this.onItemSelected, this.selectedItem});
 
   /// Callback invoked when a tree item is tapped.
   final void Function(SelectedItem item) onItemSelected;
@@ -25,10 +23,42 @@ class TreePanel extends ConsumerStatefulWidget {
 
 class _TreePanelState extends ConsumerState<TreePanel> {
   late final TextEditingController _searchController;
+  late final FocusNode _searchFocus;
+  final _tree = GlobalKey<TreeKeyboardState>();
+
+  int _searchRevision = 0;
+
+  void _focusResult({required bool open}) {
+    final query = _searchController.text.trim();
+    ref.read(debouncedSearchQueryProvider.notifier).submit(query);
+    // Reopen filtered branches on explicit submission, even when the query
+    // hasn't changed since the user manually collapsed an ancestor.
+    if (query.isNotEmpty) setState(() => _searchRevision++);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || query != _searchController.text.trim()) return;
+      _tree.currentState?.focusFirst(open: open, filtered: query.isNotEmpty);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  KeyEventResult _searchKey(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      _focusResult(open: false);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      _focusResult(open: true);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   @override
   void initState() {
     super.initState();
+    _searchFocus = ref.read(searchFocusNodeProvider)..onKeyEvent = _searchKey;
     _searchController = TextEditingController(
       text: ref.read(searchQueryProvider),
     );
@@ -36,6 +66,7 @@ class _TreePanelState extends ConsumerState<TreePanel> {
 
   @override
   void dispose() {
+    if (_searchFocus.onKeyEvent == _searchKey) _searchFocus.onKeyEvent = null;
     _searchController.dispose();
     super.dispose();
   }
@@ -43,7 +74,6 @@ class _TreePanelState extends ConsumerState<TreePanel> {
   @override
   Widget build(BuildContext context) {
     final searchQuery = ref.watch(searchQueryProvider);
-    final focusNode = ref.watch(searchFocusNodeProvider);
 
     // Keep controller in sync when provider is cleared externally (e.g. via
     // keyboard shortcut or programmatic reset).
@@ -68,7 +98,7 @@ class _TreePanelState extends ConsumerState<TreePanel> {
           padding: const EdgeInsets.symmetric(horizontal: 16.0),
           child: TextField(
             controller: _searchController,
-            focusNode: focusNode,
+            focusNode: _searchFocus,
             decoration: InputDecoration(
               hintText: 'Search...',
               prefixIcon: const Icon(Icons.search),
@@ -86,6 +116,7 @@ class _TreePanelState extends ConsumerState<TreePanel> {
               contentPadding: const EdgeInsets.symmetric(vertical: 8.0),
               border: const OutlineInputBorder(),
             ),
+            onSubmitted: (_) => _focusResult(open: true),
             onChanged: (value) {
               ref.read(searchQueryProvider.notifier).state = value;
             },
@@ -94,9 +125,13 @@ class _TreePanelState extends ConsumerState<TreePanel> {
         const SizedBox(height: 8.0),
         const Divider(height: 1),
         Expanded(
-          child: ContentTree(
-            onItemSelected: widget.onItemSelected,
-            selectedItem: widget.selectedItem,
+          child: TreeKeyboard(
+            key: _tree,
+            child: ContentTree(
+              key: ValueKey(_searchRevision),
+              onItemSelected: widget.onItemSelected,
+              selectedItem: widget.selectedItem,
+            ),
           ),
         ),
       ],

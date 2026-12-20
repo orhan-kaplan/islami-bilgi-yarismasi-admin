@@ -2,7 +2,7 @@
 
 ## Genel Bakış
 
-Proje **standalone Flutter Web** uygulamasıdır. Tüm veri **in-memory** tutulur ve iki farklı persistence modu desteklenir:
+Proje **standalone Flutter Web** uygulamasıdır. Düzenlenen içerik bellekte tutulur. Son düzenlemeler için tarayıcıda en fazla beş kaydın türü ve kimliği saklanır. İçeriği kaydetmek için iki yöntem vardır.
 
 1. **Asset Server modu** (birincil): Yerel Dart HTTP server üzerinden dosya sistemi erişimi. Veriler otomatik yüklenir ve değişiklikler otomatik kaydedilir.
 2. **ZIP modu** (fallback): İçerik ZIP/JSON dosyaları olarak import edilir, düzenlenir ve tekrar ZIP olarak export edilir.
@@ -76,7 +76,7 @@ core ← data ← presentation
    uygulanır; verilmeyen dosyalar mevcut state'ten korunur
 7. ContentNotifier.importContent() → ContentState güncellenir
 8. savedBaselineProvider → Import edilen state baseline olarak kaydedilir
-9. HistoryNotifier.clear() → Undo/redo geçmişi temizlenir
+9. HistoryNotifier.clear() ve RecentEdits.clear() → Undo/redo geçmişi ve son düzenlemeler temizlenir
 10. Tüm derived provider'lar otomatik yeniden hesaplanır
 ```
 

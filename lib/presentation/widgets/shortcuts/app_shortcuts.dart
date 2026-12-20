@@ -37,6 +37,10 @@ class FocusSearchIntent extends Intent {
   const FocusSearchIntent();
 }
 
+class _PreviewJsonIntent extends Intent {
+  const _PreviewJsonIntent();
+}
+
 /// Intent to show the keyboard shortcuts help dialog.
 class ShowHelpIntent extends Intent {
   const ShowHelpIntent();
@@ -64,6 +68,7 @@ class AppShortcuts extends ConsumerStatefulWidget {
     this.onExport,
     this.onExportZip,
     this.onFocusSearch,
+    this.onPreviewJson,
     this.onShowHelp,
   });
 
@@ -90,6 +95,7 @@ class AppShortcuts extends ConsumerStatefulWidget {
 
   /// Called when Ctrl/Cmd+F is pressed.
   final VoidCallback? onFocusSearch;
+  final VoidCallback? onPreviewJson;
 
   /// Called when "?" is pressed (and no text field is focused).
   final VoidCallback? onShowHelp;
@@ -129,6 +135,9 @@ class _AppShortcutsState extends ConsumerState<AppShortcuts> {
       // field — elsewhere, leave the browser's native "Find" alone instead
       // of silently swallowing it.
       if (key == 'f' && widget.isSearchScreenActive) {
+        event.preventDefault();
+      }
+      if (event.code == 'KeyP' && event.altKey && widget.isSearchScreenActive) {
         event.preventDefault();
       }
       // Prevent default for Ctrl/Cmd+Z (undo) and Ctrl/Cmd+Shift+Z (redo)
@@ -176,10 +185,13 @@ class _AppShortcutsState extends ConsumerState<AppShortcuts> {
         const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
             const UndoIntent(),
         // Redo: Ctrl+Shift+Z / Cmd+Shift+Z
-        const SingleActivator(LogicalKeyboardKey.keyZ,
-            control: true, shift: true): const RedoIntent(),
-        const SingleActivator(LogicalKeyboardKey.keyZ,
-            meta: true, shift: true): const RedoIntent(),
+        const SingleActivator(
+          LogicalKeyboardKey.keyZ,
+          control: true,
+          shift: true,
+        ): const RedoIntent(),
+        const SingleActivator(LogicalKeyboardKey.keyZ, meta: true, shift: true):
+            const RedoIntent(),
         // Export: Ctrl+S / Cmd+S
         const SingleActivator(LogicalKeyboardKey.keyS, control: true):
             const ExportIntent(),
@@ -195,6 +207,15 @@ class _AppShortcutsState extends ConsumerState<AppShortcuts> {
             const FocusSearchIntent(),
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
             const FocusSearchIntent(),
+        if (widget.isSearchScreenActive) ...{
+          const SingleActivator(
+            LogicalKeyboardKey.keyP,
+            control: true,
+            alt: true,
+          ): const _PreviewJsonIntent(),
+          const SingleActivator(LogicalKeyboardKey.keyP, meta: true, alt: true):
+              const _PreviewJsonIntent(),
+        },
         // Show Help: ? key
         const SingleActivator(LogicalKeyboardKey.question):
             const ShowHelpIntent(),
@@ -219,7 +240,10 @@ class _AppShortcutsState extends ConsumerState<AppShortcuts> {
             onInvoke: widget.onExportZip,
           ),
           FocusSearchIntent: _CallbackAction<FocusSearchIntent>(
-            onInvoke: widget.onFocusSearch,
+            onInvoke: widget.isSearchScreenActive ? widget.onFocusSearch : null,
+          ),
+          _PreviewJsonIntent: _CallbackAction<_PreviewJsonIntent>(
+            onInvoke: widget.onPreviewJson,
           ),
           ShowHelpIntent: _ConditionalCallbackAction<ShowHelpIntent>(
             onInvoke: widget.onShowHelp,

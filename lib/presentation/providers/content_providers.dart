@@ -358,28 +358,49 @@ class ContentNotifier extends StateNotifier<ContentState> {
   /// [nextQuestionId]: an id it carries (e.g. bulk JSON pasted from an older
   /// export) may belong to a deleted question whose user data the mobile app
   /// still holds.
-  int? addQuestion(String contentFile, int levelId, QuestionModel question) {
+  int? addQuestion(String contentFile, int levelId, QuestionModel question) =>
+      addQuestions(contentFile, levelId, [question]).firstOrNull;
+
+  /// Publish one change for the entire history entry. All consumers, including
+  /// auto-save and recent edits, see the complete batch in insertion order.
+  List<int> addQuestions(
+    String contentFile,
+    int levelId,
+    List<QuestionModel> questions,
+  ) {
     final currentLevels = state.contentFiles[contentFile];
-    if (currentLevels == null) return null;
-    final carried = question.id;
-    final assignedId = carried != null &&
-            !_questionIdInUse(carried) &&
-            _reserved[IdKind.question]!.remove(carried)
-        ? carried
-        : nextQuestionId;
-    question = question.copyWith(id: assignedId);
+    if (questions.isEmpty ||
+        currentLevels == null ||
+        !currentLevels.any((level) => level.id == levelId)) {
+      return const [];
+    }
+    var next = nextQuestionId;
+    final assigned = <int>[];
+    final additions = <QuestionModel>[];
+    for (final question in questions) {
+      final carried = question.id;
+      // Reservations have already raised the counter past the whole range.
+      final id = carried != null &&
+              !_questionIdInUse(carried) &&
+              _reserved[IdKind.question]!.remove(carried)
+          ? carried
+          : next++;
+      assigned.add(id);
+      additions.add(question.copyWith(id: id));
+    }
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
-    updatedMap[contentFile] = currentLevels.map((l) {
-      if (l.id == levelId) {
-        return l.copyWith(questions: [...l.questions, question]);
-      }
-      return l;
-    }).toList();
+    updatedMap[contentFile] = [
+      for (final level in currentLevels)
+        if (level.id == levelId)
+          level.copyWith(questions: [...level.questions, ...additions])
+        else
+          level,
+    ];
     state = state.copyWith(
       contentFiles: updatedMap,
-      idCounters: state.idCounters.atLeast(IdCounters(question: assignedId)),
+      idCounters: state.idCounters.atLeast(IdCounters(question: next - 1)),
     );
-    return assignedId;
+    return assigned;
   }
 
   bool _questionIdInUse(int id) => state.contentFiles.values

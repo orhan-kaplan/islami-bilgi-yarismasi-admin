@@ -10,6 +10,7 @@ import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../screens/explorer/content_explorer_screen.dart';
+import 'tree_keyboard.dart';
 
 // =============================================================================
 // Selection helpers
@@ -39,9 +40,8 @@ bool _isQuestionSelected(
 
 /// Background for the node currently open in the edit panel. Seçili düğüm
 /// hiçbir şekilde işaretlenmiyordu; hangi kaydın düzenlendiği görünmüyordu.
-Color? _selectionColor(BuildContext context, bool isSelected) => isSelected
-    ? Theme.of(context).colorScheme.secondaryContainer
-    : null;
+Color? _selectionColor(BuildContext context, bool isSelected) =>
+    isSelected ? Theme.of(context).colorScheme.secondaryContainer : null;
 
 Color? _matchColor(BuildContext context, bool isMatching) => isMatching
     ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.3)
@@ -80,8 +80,8 @@ class ContentTree extends ConsumerWidget {
     // Filter series when search is active
     final displayedSeries = searchResult != null
         ? seriesList
-            .where((s) => searchResult.visibleSeriesIds.contains(s.id))
-            .toList()
+              .where((s) => searchResult.visibleSeriesIds.contains(s.id))
+              .toList()
         : seriesList;
 
     return Column(
@@ -105,8 +105,13 @@ class ContentTree extends ConsumerWidget {
         ),
         const Divider(height: 1),
         Expanded(
-          child: _buildBody(context, ref, seriesList, displayedSeries,
-              searchResult),
+          child: _buildBody(
+            context,
+            ref,
+            seriesList,
+            displayedSeries,
+            searchResult,
+          ),
         ),
       ],
     );
@@ -154,6 +159,7 @@ class ContentTree extends ConsumerWidget {
 
     // When search IS active, show filtered tree without drag-and-drop
     return ListView.builder(
+      key: ValueKey(ref.watch(debouncedSearchQueryProvider)),
       itemCount: displayedSeries.length,
       itemBuilder: (context, index) {
         final series = displayedSeries[index];
@@ -250,11 +256,12 @@ class _SeriesTile extends ConsumerWidget {
     // Filter books when search is active
     final displayedBooks = searchResult != null
         ? books
-            .where((b) => searchResult!.visibleBookIds.contains(b.id))
-            .toList()
+              .where((b) => searchResult!.visibleBookIds.contains(b.id))
+              .toList()
         : books;
 
-    final isMatching = searchResult != null &&
+    final isMatching =
+        searchResult != null &&
         searchResult!.matchingSeriesIds.contains(series.id);
     final isSelected = _isSeriesSelected(selectedItem, series.id);
 
@@ -271,10 +278,7 @@ class _SeriesTile extends ConsumerWidget {
               index: index,
               child: const Icon(Icons.drag_handle),
             )
-          : Text(
-              series.iconEmoji,
-              style: const TextStyle(fontSize: 20),
-            ),
+          : Text(series.iconEmoji, style: const TextStyle(fontSize: 20)),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -287,8 +291,10 @@ class _SeriesTile extends ConsumerWidget {
           const Icon(Icons.expand_more),
         ],
       ),
-      title: GestureDetector(
-        onTap: () => onItemSelected(SelectedSeries(seriesId: series.id)),
+      title: TreeTitle(
+        depth: 0,
+        matches: isMatching,
+        onEdit: () => onItemSelected(SelectedSeries(seriesId: series.id)),
         child: Row(
           children: [
             if (reorderable)
@@ -313,7 +319,8 @@ class _SeriesTile extends ConsumerWidget {
           ],
         ),
       ),
-      backgroundColor: _selectionColor(context, isSelected) ??
+      backgroundColor:
+          _selectionColor(context, isSelected) ??
           _matchColor(context, isMatching),
       collapsedBackgroundColor: _selectionColor(context, isSelected),
       children: reorderable
@@ -427,12 +434,12 @@ class _BookTile extends ConsumerWidget {
     // Filter levels when search is active
     final displayedLevels = searchResult != null
         ? levels
-            .where((l) => searchResult!.visibleLevelIds.contains(l.id))
-            .toList()
+              .where((l) => searchResult!.visibleLevelIds.contains(l.id))
+              .toList()
         : levels;
 
-    final isMatching = searchResult != null &&
-        searchResult!.matchingBookIds.contains(book.id);
+    final isMatching =
+        searchResult != null && searchResult!.matchingBookIds.contains(book.id);
     final isSelected = _isBookSelected(selectedItem, book.id);
 
     // Auto-expand when search is active and this book has visible children
@@ -465,8 +472,10 @@ class _BookTile extends ConsumerWidget {
             const Icon(Icons.expand_more),
           ],
         ),
-        title: GestureDetector(
-          onTap: () => onItemSelected(SelectedBook(bookId: book.id)),
+        title: TreeTitle(
+          depth: 1,
+          matches: isMatching,
+          onEdit: () => onItemSelected(SelectedBook(bookId: book.id)),
           child: Row(
             children: [
               if (reorderable)
@@ -488,7 +497,8 @@ class _BookTile extends ConsumerWidget {
             ],
           ),
         ),
-        backgroundColor: _selectionColor(context, isSelected) ??
+        backgroundColor:
+            _selectionColor(context, isSelected) ??
             _matchColor(context, isMatching),
         collapsedBackgroundColor: _selectionColor(context, isSelected),
         children: reorderable
@@ -618,14 +628,13 @@ class _ReorderableLevelTile extends StatelessWidget {
       ),
       // Tıklama alanı yalnızca başlık metni kadardı: kısa başlıklı bir
       // level'da metnin sağına tıklamak seçmek yerine açıp kapatıyordu.
-      title: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onItemSelected(
+      title: TreeTitle(
+        depth: 2,
+        matches: false,
+        onEdit: () => onItemSelected(
           SelectedLevel(contentFile: contentFile, levelId: level.id),
         ),
-        child: Row(
-          children: [Expanded(child: Text(level.title))],
-        ),
+        child: Row(children: [Expanded(child: Text(level.title))]),
       ),
       subtitle: Text(
         '${level.questions.length} questions',
@@ -636,22 +645,33 @@ class _ReorderableLevelTile extends StatelessWidget {
       children: List.generate(level.questions.length, (qi) {
         final question = level.questions[qi];
 
+        void edit() => onItemSelected(
+          SelectedQuestion(
+            contentFile: contentFile,
+            levelId: level.id,
+            questionIndex: qi,
+          ),
+        );
         return ListTile(
           contentPadding: const EdgeInsets.only(left: 28, right: 12),
           leading: const Icon(Icons.quiz_outlined, size: 16),
-          selected: _isQuestionSelected(selectedItem, contentFile, level.id, qi),
-          selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
-          title: Text(
-            question.questionText,
-            style: Theme.of(context).textTheme.bodySmall,
+          selected: _isQuestionSelected(
+            selectedItem,
+            contentFile,
+            level.id,
+            qi,
           ),
-          onTap: () => onItemSelected(
-            SelectedQuestion(
-              contentFile: contentFile,
-              levelId: level.id,
-              questionIndex: qi,
+          selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+          title: TreeTitle(
+            depth: 3,
+            matches: false,
+            onEdit: edit,
+            child: Text(
+              question.questionText,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
+          onTap: edit,
         );
       }),
     );
@@ -676,15 +696,17 @@ class _LevelTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isMatching = searchResult != null &&
+    final isMatching =
+        searchResult != null &&
         searchResult!.matchingLevelIds.contains(level.id);
     final isSelected = _isLevelSelected(selectedItem, contentFile, level.id);
 
     // Auto-expand when search is active AND this level has matching questions
-    final hasMatchingQuestions = searchResult != null &&
+    final hasMatchingQuestions =
+        searchResult != null &&
         level.questions.asMap().entries.any(
-              (e) => searchResult!.isQuestionMatch(level.id, e.key),
-            );
+          (e) => searchResult!.isQuestionMatch(level.id, e.key),
+        );
     final shouldExpand = searchResult != null && hasMatchingQuestions;
 
     return Padding(
@@ -709,9 +731,10 @@ class _LevelTile extends StatelessWidget {
             const Icon(Icons.expand_more),
           ],
         ),
-        title: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onItemSelected(
+        title: TreeTitle(
+          depth: 2,
+          matches: isMatching,
+          onEdit: () => onItemSelected(
             SelectedLevel(contentFile: contentFile, levelId: level.id),
           ),
           child: Row(
@@ -730,13 +753,15 @@ class _LevelTile extends StatelessWidget {
             ],
           ),
         ),
-        backgroundColor: _selectionColor(context, isSelected) ??
+        backgroundColor:
+            _selectionColor(context, isSelected) ??
             _matchColor(context, isMatching),
         collapsedBackgroundColor: _selectionColor(context, isSelected),
         children: List.generate(level.questions.length, (qi) {
           final question = level.questions[qi];
 
-          final isQuestionMatching = searchResult != null &&
+          final isQuestionMatching =
+              searchResult != null &&
               searchResult!.isQuestionMatch(level.id, qi);
 
           // When search is active, only show matching questions
@@ -744,31 +769,42 @@ class _LevelTile extends StatelessWidget {
             return const SizedBox.shrink();
           }
 
+          void edit() => onItemSelected(
+            SelectedQuestion(
+              contentFile: contentFile,
+              levelId: level.id,
+              questionIndex: qi,
+            ),
+          );
           return ListTile(
             contentPadding: const EdgeInsets.only(left: 28, right: 12),
             leading: const Icon(Icons.quiz_outlined, size: 16),
-            selected:
-                _isQuestionSelected(selectedItem, contentFile, level.id, qi),
-            selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
-            title: Text(
-              question.questionText,
-              style: isQuestionMatching
-                  ? TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.primary,
-                      fontSize:
-                          Theme.of(context).textTheme.bodySmall?.fontSize,
-                    )
-                  : Theme.of(context).textTheme.bodySmall,
+            selected: _isQuestionSelected(
+              selectedItem,
+              contentFile,
+              level.id,
+              qi,
             ),
-            tileColor: _matchColor(context, isQuestionMatching),
-            onTap: () => onItemSelected(
-              SelectedQuestion(
-                contentFile: contentFile,
-                levelId: level.id,
-                questionIndex: qi,
+            selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+            title: TreeTitle(
+              depth: 3,
+              matches: isQuestionMatching,
+              onEdit: edit,
+              child: Text(
+                question.questionText,
+                style: isQuestionMatching
+                    ? TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.primary,
+                        fontSize: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.fontSize,
+                      )
+                    : Theme.of(context).textTheme.bodySmall,
               ),
             ),
+            tileColor: _matchColor(context, isQuestionMatching),
+            onTap: edit,
           );
         }),
       ),

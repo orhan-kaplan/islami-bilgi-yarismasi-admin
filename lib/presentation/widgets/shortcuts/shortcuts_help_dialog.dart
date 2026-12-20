@@ -42,10 +42,26 @@ const _shortcuts = <_ShortcutEntry>[
     description: 'Focus Search',
   ),
   _ShortcutEntry(
-    windowsKeys: '?',
-    macKeys: '?',
-    description: 'Show this help',
+    windowsKeys: 'Ctrl + Alt + P',
+    macKeys: 'Cmd + Option + P',
+    description: 'Toggle JSON preview in Explorer',
   ),
+  _ShortcutEntry(
+    windowsKeys: '↑ ↓',
+    macKeys: '↑ ↓',
+    description: 'Navigate tree and search results',
+  ),
+  _ShortcutEntry(
+    windowsKeys: '← →',
+    macKeys: '← →',
+    description: 'Collapse or expand tree rows',
+  ),
+  _ShortcutEntry(
+    windowsKeys: 'Enter',
+    macKeys: 'Enter',
+    description: 'Edit selection or first search match',
+  ),
+  _ShortcutEntry(windowsKeys: '?', macKeys: '?', description: 'Show this help'),
 ];
 
 /// A dialog widget that displays all available keyboard shortcuts.
@@ -61,11 +77,12 @@ class ShortcutsHelpDialog extends StatelessWidget {
     final isMacOS = defaultTargetPlatform == TargetPlatform.macOS;
 
     return AlertDialog(
+      scrollable: true,
       title: const Row(
         children: [
           Icon(Icons.keyboard, size: 24),
           SizedBox(width: 8),
-          Text('Keyboard Shortcuts'),
+          Flexible(child: Text('Keyboard Shortcuts')),
         ],
       ),
       content: SizedBox(
@@ -128,10 +145,7 @@ class ShortcutsHelpDialog extends StatelessWidget {
                       ),
                     ),
                     if (!isMacOS)
-                      Expanded(
-                        flex: 3,
-                        child: _KeyCombo(keys: entry.macKeys),
-                      ),
+                      Expanded(flex: 3, child: _KeyCombo(keys: entry.macKeys)),
                     Expanded(
                       flex: 3,
                       child: Text(
@@ -184,9 +198,7 @@ class _KeyCombo extends StatelessWidget {
             decoration: BoxDecoration(
               color: theme.colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: theme.colorScheme.outlineVariant,
-              ),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
             ),
             child: Text(
               parts[i].trim(),

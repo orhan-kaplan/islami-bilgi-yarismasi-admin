@@ -137,6 +137,30 @@ Future<ProviderContainer> _tab(FakeAssetServer server,
 
 void main() {
   group('2: committing reserved ids stores exactly those ids', () {
+    test('an atomic batch consumes reservations once and ignores pasted ids',
+        () async {
+      final server = FakeAssetServer()..seed(_countersPath, _counters());
+      final c = await _tab(server);
+      final first = await c
+          .read(serverIdCountersSyncProvider)
+          .reserveIds(IdKind.question, count: 3);
+      final notifier = c.read(contentStateProvider.notifier);
+      var updates = 0;
+      final subscription = c.listen(contentStateProvider, (_, _) => updates++);
+      addTearDown(subscription.close);
+      final ids = notifier.addQuestions('book_1.json', 1, [
+        _q.copyWith(id: first),
+        _q.copyWith(id: first + 1),
+        _q.copyWith(id: first + 2),
+        _q.copyWith(id: first),
+        _q.copyWith(id: first + 999),
+      ]);
+      expect(updates, 1);
+      expect(ids, [for (var i = 0; i < 5; i++) first + i]);
+      expect(notifier.nextQuestionId, first + 5);
+      expect(notifier.holdsReservation(IdKind.question, first), isFalse);
+    });
+
     test('bulk add of 3 questions from two tabs: reserved, disjoint, kept',
         () async {
       final server = FakeAssetServer()..seed(_countersPath, _counters());

@@ -18,6 +18,7 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/validation_p
 import 'package:islami_bilgi_yarismasi_admin/presentation/widgets/forms/inline_image_picker.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/explorer/content_explorer_screen.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/explorer/edit_panel.dart';
+import 'package:islami_bilgi_yarismasi_admin/presentation/screens/explorer/recent_edits.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/explorer/tree_panel.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/validation/validation_report_screen.dart';
 
@@ -538,6 +539,38 @@ void main() {
   });
 
   group('Bulk Add dialog', () {
+    testWidgets('a batch updates recents newest first and undo restores it once', (
+      tester,
+    ) async {
+      final scope = await pumpExplorer(tester, surface: const Size(1400, 900));
+      await selectLevel(tester);
+      await tester.tap(find.text('Bulk Add Questions'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        [for (var i = 1; i <= 6; i++) 'Item $i\nA\nB\nC\nD\nA\n'].join('\n'),
+      );
+      await tester.tap(find.text('Preview'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await tester.pumpAndSettle();
+
+      final expected = [for (var i = 6; i >= 2; i--) ('Question', i)];
+      expect(scope.read(recentEditsProvider), expected);
+      expect(scope.read(historyProvider).undoStack, hasLength(1));
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(scope.read(recentEditsProvider), isEmpty);
+      expect(scope.read(contentStateProvider).contentFiles[book.contentFile]!.single.questions, isEmpty);
+      expect(scope.read(contentStateProvider).idCounters.question, 6);
+      await tester.tap(find.byTooltip('Redo'));
+      await tester.pumpAndSettle();
+      expect(scope.read(recentEditsProvider), expected);
+    });
+
     testWidgets('küçük pencerede taşmaz', (tester) async {
       await pumpExplorer(tester, surface: const Size(620, 520));
       await selectLevel(tester);

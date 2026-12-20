@@ -65,7 +65,7 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir. Kural 11
 
 404 yanıtında klasördeki referanslar eksik sayılır. Diğer listeleme hatalarında ilgili klasör `uncheckedDirectories` listesine girer. Diğer klasörlerin uyarıları korunur. `allValidationResultsProvider` senkron sonuçları `missingAssetValidationProvider` uyarılarıyla birleştirir (`skipLoadingOnReload: true`).
 
-Denetim sürerken, bağlantı yokken veya denetim eksik kaldığında Dashboard yüzde göstermez ve Validation başarı mesajı vermez. Denetim durumu tek başına hata veya uyarı sayısını değiştirmez.
+Denetim sürerken, bağlantı yokken veya denetim eksik kaldığında Dashboard yüzde göstermez ve Validation başarı mesajı vermez. Validation ekranında "Checking" devam eden denetimi, "Incomplete" tamamlanamayan denetimi belirtir. Denetim durumu tek başına hata veya uyarı sayısını değiştirmez.
 
 ## Health Score Formülü
 

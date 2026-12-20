@@ -118,10 +118,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No validation issues found!'), findsNothing);
       expect(find.textContaining('images/book_1'), findsOneWidget);
+      expect(find.text('Incomplete'), findsOneWidget);
+      expect(find.text('images/book_1'), findsOneWidget);
+      expect(find.text('Retry checks'), findsOneWidget);
       recovered = true;
       await tester.tap(find.byTooltip('Re-run asset checks'));
       await tester.pumpAndSettle();
       expect(find.textContaining('images/book_1'), findsNothing);
+      expect(find.text('Incomplete'), findsNothing);
       expect(find.text('No validation issues found!'), findsOneWidget);
     },
   );
