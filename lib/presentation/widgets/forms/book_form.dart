@@ -79,6 +79,12 @@ class _BookFormState extends ConsumerState<BookForm>
     }
   }
 
+  int get _nextOrder => ref
+      .read(contentStateProvider)
+      .books
+      .where((b) => b.seriesId == _selectedSeriesId)
+      .length + 1;
+
   @override
   void initState() {
     super.initState();
@@ -97,18 +103,13 @@ class _BookFormState extends ConsumerState<BookForm>
     _titleController = TextEditingController(text: book?.title ?? '');
     _descriptionController = TextEditingController(text: book?.description ?? '');
     _assetImage = book?.assetImage ?? '';
-    final seriesBookCount = ref
-        .read(contentStateProvider)
-        .books
-        .where((b) => b.seriesId == widget.seriesId)
-        .length;
+    _selectedSeriesId = book?.seriesId ?? widget.seriesId;
     _bookOrderController = TextEditingController(
-      text: book?.bookOrder.toString() ?? '${seriesBookCount + 1}',
+      text: (book?.bookOrder ?? _nextOrder).toString(),
     );
     _contentFileController = TextEditingController(
       text: book?.contentFile ?? 'book_${_idController.text}.json',
     );
-    _selectedSeriesId = book?.seriesId ?? widget.seriesId;
     initCreateFormId();
 
     _titleController.addListener(_onDraftChanged);
@@ -227,7 +228,8 @@ class _BookFormState extends ConsumerState<BookForm>
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),
       assetImage: _assetImage,
-      bookOrder: int.parse(_bookOrderController.text),
+      // Another book may have been added during the ID reservation.
+      bookOrder: _isEditing ? int.parse(_bookOrderController.text) : _nextOrder,
       seriesId: _selectedSeriesId!,
       contentFile: contentFile,
     );
@@ -509,18 +511,25 @@ class _BookFormState extends ConsumerState<BookForm>
             const SizedBox(height: 16),
             DropdownButtonFormField<int>(
               key: ValueKey('book_series_$_externalSyncRevision'),
-              initialValue: _selectedSeriesId,
+              // A missing series is one reason the editor opens from Validation.
+              initialValue: allSeries
+                  .where((s) => s.id == _selectedSeriesId)
+                  .singleOrNull?.id,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Series *',
               ),
               items: allSeries
                   .map((s) => DropdownMenuItem(
                         value: s.id,
-                        child: Text(s.name),
+                        child: Text(s.name, overflow: TextOverflow.ellipsis),
                       ))
                   .toList(),
               onChanged: (value) {
-                setState(() => _selectedSeriesId = value);
+                setState(() {
+                  _selectedSeriesId = value;
+                  if (!_isEditing) _bookOrderController.text = '$_nextOrder';
+                });
                 _onDraftChanged();
               },
               validator: (value) {

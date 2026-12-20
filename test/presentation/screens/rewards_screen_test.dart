@@ -35,6 +35,38 @@ void main() {
     return (image.image as NetworkImage).url;
   }
 
+  testWidgets('a reward with a missing book can be reassigned in the editor',
+      (tester) async {
+    final sample = ContentState(
+      series: const [],
+      books: const [book],
+      contentFiles: const {},
+      rewards: [reward.copyWith(unlockBookId: 777)],
+      hadiths: const [],
+    );
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        isServerConnectedProvider.overrideWithValue(false),
+        contentStateProvider.overrideWith((ref) => ContentNotifier(sample)),
+      ],
+      child: const MaterialApp(home: RewardsScreen()),
+    ));
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(RewardsScreen)));
+    await tester.tap(find.byTooltip('Edit reward'));
+    await tester.pumpAndSettle();
+    final dropdown = find.byType(DropdownButtonFormField<int>);
+    expect(tester.state<FormFieldState<int>>(dropdown).value, isNull);
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(book.title).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(container.read(contentStateProvider).rewards.single.unlockBookId, book.id);
+  });
+
   testWidgets('reward thumbnail URL stays identical across rebuilds',
       (tester) async {
     late ProviderContainer container;

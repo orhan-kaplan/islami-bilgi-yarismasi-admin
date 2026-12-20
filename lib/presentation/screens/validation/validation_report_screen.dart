@@ -4,9 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/admin_theme.dart';
 import '../../../data/services/content_validator.dart';
-import '../../providers/connectivity_providers.dart';
 import '../../providers/validation_providers.dart';
-import '../../providers/asset_list_providers.dart';
+import 'issue_editor.dart';
 
 /// Screen displaying the full validation report.
 ///
@@ -21,12 +20,7 @@ class ValidationReportScreen extends ConsumerWidget {
     final errors = ref.watch(validationErrorsProvider);
     final warnings = ref.watch(validationWarningsProvider);
 
-    // Asset varlık kontrolü bağlantı yokken sessizce boş dönüyor, hata
-    // verdiğinde de yutuluyordu; rapor hiç yapılmamış bir kontrolü "temiz"
-    // diye göstermemeli.
-    final isConnected = ref.watch(isServerConnectedProvider);
-    final assetCheck = ref.watch(missingAssetValidationProvider);
-    final assetChecksSkipped = !isConnected || assetCheck.hasError;
+    final notice = ref.watch(assetCheckNoticeProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -35,15 +29,7 @@ class ValidationReportScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Re-run asset checks',
-            // Eksik asset uyarısı, dosya yüklendikten sonra da duruyordu:
-            // bu provider içerik değişmeden yeniden çalışmıyor.
-            // The check lists folders through assetListProvider, which is
-            // cached; re-reading the folders picks up files changed outside
-            // the admin tool too.
-            onPressed: () {
-              ref.invalidate(assetListProvider);
-              ref.invalidate(missingAssetValidationProvider);
-            },
+            onPressed: () => retryAssetChecks(ref),
           ),
           const SizedBox(width: 8),
         ],
@@ -71,10 +57,10 @@ class ValidationReportScreen extends ConsumerWidget {
       ),
       body: (errors.isEmpty && warnings.isEmpty)
           ? Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
-                child: assetChecksSkipped
-                    ? const _SkippedAssetChecksNotice(standalone: true)
+                child: notice != null
+                    ? _AssetCheckNotice(notice, standalone: true)
                     : Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -95,8 +81,8 @@ class ValidationReportScreen extends ConsumerWidget {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                if (assetChecksSkipped) ...[
-                  const _SkippedAssetChecksNotice(),
+                if (notice != null) ...[
+                  _AssetCheckNotice(notice),
                   const SizedBox(height: 16),
                 ],
                 if (errors.isNotEmpty) ...[
@@ -104,7 +90,12 @@ class ValidationReportScreen extends ConsumerWidget {
                     title: 'Errors (${errors.length})',
                     color: Theme.of(context).colorScheme.error,
                   ),
-                  ...errors.map((issue) => _IssueTile(issue: issue)),
+                  ...errors.map(
+                    (issue) => _IssueTile(
+                      issue: issue,
+                      editor: issueEditor(context, ref, issue),
+                    ),
+                  ),
                   const SizedBox(height: 24),
                 ],
                 if (warnings.isNotEmpty) ...[
@@ -112,7 +103,12 @@ class ValidationReportScreen extends ConsumerWidget {
                     title: 'Warnings (${warnings.length})',
                     color: context.adminColors.warning,
                   ),
-                  ...warnings.map((issue) => _IssueTile(issue: issue)),
+                  ...warnings.map(
+                    (issue) => _IssueTile(
+                      issue: issue,
+                      editor: issueEditor(context, ref, issue),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -120,19 +116,24 @@ class ValidationReportScreen extends ConsumerWidget {
   }
 }
 
-/// Banner telling the user that the asset existence check did not run.
-class _SkippedAssetChecksNotice extends StatelessWidget {
-  const _SkippedAssetChecksNotice({this.standalone = false});
+/// Keep coverage visible even when the report has other issues.
+class _AssetCheckNotice extends StatelessWidget {
+  const _AssetCheckNotice(this.notice, {this.standalone = false});
+
+  final AssetCheckNotice notice;
 
   /// Boş rapor ortasında tek başına mı duruyor.
   final bool standalone;
 
   @override
   Widget build(BuildContext context) {
-    final color = context.adminColors.warning;
+    final pending = notice.state == AssetCheckState.pending;
+    final color = pending
+        ? Theme.of(context).colorScheme.primary
+        : context.adminColors.warning;
+    final icon = pending ? Icons.hourglass_top : Icons.cloud_off_outlined;
     final text = Text(
-      'Asset checks skipped — the asset server could not be reached, so '
-      'missing images are not included in this report.',
+      notice.message,
       textAlign: standalone ? TextAlign.center : TextAlign.start,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color),
     );
@@ -141,7 +142,7 @@ class _SkippedAssetChecksNotice extends StatelessWidget {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.cloud_off_outlined, size: 48, color: color),
+          Icon(icon, size: 48, color: color),
           const SizedBox(height: 16),
           text,
         ],
@@ -155,7 +156,7 @@ class _SkippedAssetChecksNotice extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.cloud_off_outlined, color: color),
+            Icon(icon, color: color),
             const SizedBox(width: 12),
             Expanded(child: text),
           ],
@@ -188,10 +189,7 @@ class _CountChip extends StatelessWidget {
 
 /// Section header for errors or warnings.
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.title,
-    required this.color,
-  });
+  const _SectionHeader({required this.title, required this.color});
 
   final String title;
   final Color color;
@@ -203,9 +201,9 @@ class _SectionHeader extends StatelessWidget {
       child: Text(
         title,
         style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: color,
-              fontWeight: FontWeight.bold,
-            ),
+          color: color,
+          fontWeight: FontWeight.bold,
+        ),
       ),
     );
   }
@@ -213,7 +211,9 @@ class _SectionHeader extends StatelessWidget {
 
 /// A single validation issue tile.
 class _IssueTile extends StatelessWidget {
-  const _IssueTile({required this.issue});
+  const _IssueTile({required this.issue, required this.editor});
+
+  final IssueEditor? editor;
 
   final ValidationIssue issue;
 
@@ -240,23 +240,33 @@ class _IssueTile extends StatelessWidget {
             ),
             Text(
               'Path: ${issue.jsonPath}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
             ),
           ],
         ),
-        // Yol elle okunup Explorer'a taşınıyordu; satırdan alınabilmeli.
-        trailing: IconButton(
-          icon: const Icon(Icons.copy_outlined, size: 18),
-          tooltip: 'Copy path',
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: issue.jsonPath));
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Path copied')),
-            );
-          },
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (editor case final action?)
+              IconButton(
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                tooltip: action.tooltip,
+                onPressed: action.open,
+              ),
+            IconButton(
+              icon: const Icon(Icons.copy_outlined, size: 18),
+              tooltip: 'Copy path',
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: issue.jsonPath));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('Path copied')));
+              },
+            ),
+          ],
         ),
         isThreeLine: true,
       ),

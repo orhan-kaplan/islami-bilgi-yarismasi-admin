@@ -61,17 +61,11 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir. Kural 11
 
 ### Missing asset file kontrolü — `ContentValidator`'ın dışında
 
-`11.3` kuralı, `ContentValidator`'da değil ayrı bir provider'da yaşar:
-`missingAssetValidationProvider` (`lib/presentation/providers/validation_providers.dart`,
-`FutureProvider`). Yalnızca asset sunucusu bağlıyken çalışır — bağlantı yoksa
-(veya kontrol hata verirse) hiç sonuç üretmez ve Validation ekranı "Asset checks
-skipped" uyarısı gösterir; bu durumda health score de yalnızca senkron kuralları
-yansıtır. `contentStateProvider` ve `feedbackContentProvider` üzerinde yalnızca
-görsel yolu imzalarını `select` ile izler (metin düzenlemelerinde HTTP isteği
-atmaz), klasörleri paralel listeleyip bir var-olma indeksi kurar ve eksik görseli
-kullanan **her** kaynak dosyaya uyarı üretir. `allValidationResultsProvider`,
-senkron `ContentValidator` sonuçlarıyla bu async sonucu `skipLoadingOnReload: true`
-ile birleştirir.
+`11.3` kuralını `assetInspectionProvider` (`lib/presentation/providers/validation_providers.dart`) sunucuya bağlıyken çalıştırır. `contentStateProvider` ve `feedbackContentProvider` üzerindeki görsel yolu imzalarını izler, klasörleri paralel listeler. Eksik görseli kullanan **her** kaynak dosya için uyarı üretir.
+
+404 yanıtında klasördeki referanslar eksik sayılır. Diğer listeleme hatalarında ilgili klasör `uncheckedDirectories` listesine girer. Diğer klasörlerin uyarıları korunur. `allValidationResultsProvider` senkron sonuçları `missingAssetValidationProvider` uyarılarıyla birleştirir (`skipLoadingOnReload: true`).
+
+Denetim sürerken, bağlantı yokken veya denetim eksik kaldığında Dashboard yüzde göstermez ve Validation başarı mesajı vermez. Denetim durumu tek başına hata veya uyarı sayısını değiştirmez.
 
 ## Health Score Formülü
 

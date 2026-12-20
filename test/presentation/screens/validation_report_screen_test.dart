@@ -2,6 +2,7 @@
 // "temiz" diye göstermemesi, düzeltme sonrası yenilenebilmesi, warning
 // renginin tema token'ından gelmesi ve satırdaki yolun kopyalanabilmesi.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'package:islami_bilgi_yarismasi_admin/data/services/asset_server_client.d
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/asset_server_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/content_providers.dart';
+import 'package:islami_bilgi_yarismasi_admin/presentation/providers/validation_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/validation/validation_report_screen.dart';
 
 void main() {
@@ -51,9 +53,12 @@ void main() {
     required http.Client mockClient,
     required ContentState contentState,
     required bool isConnected,
+    bool assetChecksOnly = false,
   }) {
     return ProviderScope(
       overrides: [
+        if (assetChecksOnly)
+          validationResultsProvider.overrideWithValue(const []),
         assetServerClientProvider.overrideWithValue(
           AssetServerClient(
             baseUrl: 'http://localhost:8080',
@@ -78,6 +83,90 @@ void main() {
       return http.Response(jsonEncode({'error': 'Not found'}), 404);
     });
   }
+
+  testWidgets(
+    'pending and failed listings never show all-clear, retry recovers',
+    (tester) async {
+      final pending = Completer<http.Response>();
+      var recovered = false;
+      await tester.pumpWidget(
+        createTestWidget(
+          mockClient: MockClient((request) async {
+            if (!recovered) return pending.future;
+            return http.Response(
+              jsonEncode([
+                {
+                  'name': 'cover.webp',
+                  'path': 'images/book_1/cover.webp',
+                  'size': 100,
+                  'type': 'file',
+                  'modified': null,
+                },
+              ]),
+              200,
+            );
+          }),
+          contentState: stateWithAssetReference,
+          isConnected: true,
+          assetChecksOnly: true,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('No validation issues found!'), findsNothing);
+      expect(find.textContaining('Checking assets'), findsOneWidget);
+      pending.complete(http.Response('down', 503));
+      await tester.pumpAndSettle();
+      expect(find.text('No validation issues found!'), findsNothing);
+      expect(find.textContaining('images/book_1'), findsOneWidget);
+      recovered = true;
+      await tester.tap(find.byTooltip('Re-run asset checks'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('images/book_1'), findsNothing);
+      expect(find.text('No validation issues found!'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'partial listing failure names the failed folder and keeps other warnings',
+    (tester) async {
+      final firstBook = stateWithAssetReference.books.single;
+      await tester.pumpWidget(
+        createTestWidget(
+          mockClient: MockClient((request) async {
+            if (request.url.path.endsWith('/book_1')) {
+              throw http.ClientException('connection failed');
+            }
+            return http.Response('[]', 200);
+          }),
+          contentState: stateWithAssetReference.copyWith(
+            books: [
+              firstBook,
+              firstBook.copyWith(
+                id: 2,
+                assetImage: 'assets/images/book_2/cover.webp',
+              ),
+            ],
+          ),
+          isConnected: true,
+          assetChecksOnly: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Asset not found: assets/images/book_2/cover.webp'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Asset not found: assets/images/book_1/cover.webp'),
+        findsNothing,
+      );
+      expect(find.textContaining('images/book_1'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp('Asset checks (incomplete|skipped)')),
+        findsWidgets,
+      );
+    },
+  );
 
   group('ValidationReportScreen — skipped asset checks', () {
     testWidgets(

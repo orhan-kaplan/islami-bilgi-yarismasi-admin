@@ -41,45 +41,56 @@ class DashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Dashboard')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Auto-load loading indicator
-            if (isLoading) _buildAutoLoadingBanner(context),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1240),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Auto-load loading indicator
+                if (isLoading) _buildAutoLoadingBanner(context),
 
-            // Auto-load failure banner
-            if (autoLoadStatus == AutoLoadStatus.failed)
-              _buildAutoLoadFailedBanner(context, ref),
+                // Auto-load failure banner
+                if (autoLoadStatus == AutoLoadStatus.failed)
+                  _buildAutoLoadFailedBanner(context, ref),
 
-            // Aggregate count cards
-            _buildCountCards(counts),
-            const SizedBox(height: 32),
+                // Aggregate count cards
+                _buildCountCards(counts),
+                const SizedBox(height: 20),
 
-            // Empty state prompt — yükleme sürerken "içerik yok" demek yanlış.
-            if (!hasContent && !isLoading) _buildEmptyStatePrompt(context, ref),
+                // Empty state prompt — yükleme sürerken "içerik yok" demek yanlış.
+                if (!hasContent && !isLoading) _buildEmptyStatePrompt(context),
 
-            // Health score section
-            if (hasContent) ...[
-              _buildHealthScore(context, healthScore, errors.length,
-                  warnings.length),
-              const SizedBox(height: 32),
-            ],
+                // Health score section
+                if (hasContent) ...[
+                  _buildHealthScore(
+                    context,
+                    ref,
+                    healthScore,
+                    errors.length,
+                    warnings.length,
+                  ),
+                  const SizedBox(height: 20),
+                ],
 
-            // Action buttons (always visible — includes ZIP import)
-            _buildActionButtons(
-              context,
-              ref,
-              hasContent: hasContent,
-              isLoading: isLoading,
+                // Action buttons (always visible — includes ZIP import)
+                _buildActionButtons(
+                  context,
+                  ref,
+                  hasContent: hasContent,
+                  isLoading: isLoading,
+                ),
+                const SizedBox(height: 20),
+
+                // Critical issues summary — yalnızca gerçekten error varken.
+                if (hasContent && errors.isNotEmpty)
+                  _buildCriticalIssues(context, errors),
+              ],
             ),
-            const SizedBox(height: 32),
-
-            // Critical issues summary — yalnızca gerçekten error varken.
-            if (hasContent && errors.isNotEmpty)
-              _buildCriticalIssues(context, errors),
-          ],
+          ),
         ),
       ),
     );
@@ -237,7 +248,7 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildEmptyStatePrompt(BuildContext context, WidgetRef ref) {
+  Widget _buildEmptyStatePrompt(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Card(
       color: scheme.secondaryContainer,
@@ -245,8 +256,11 @@ class DashboardScreen extends ConsumerWidget {
         padding: const EdgeInsets.all(24),
         child: Row(
           children: [
-            Icon(Icons.info_outline,
-                color: scheme.onSecondaryContainer, size: 32),
+            Icon(
+              Icons.info_outline,
+              color: scheme.onSecondaryContainer,
+              size: 32,
+            ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -255,25 +269,19 @@ class DashboardScreen extends ConsumerWidget {
                   Text(
                     'No content loaded',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: scheme.onSecondaryContainer,
-                        ),
+                      fontWeight: FontWeight.bold,
+                      color: scheme.onSecondaryContainer,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'Import a ZIP archive or individual JSON files to get started.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSecondaryContainer,
-                        ),
+                      color: scheme.onSecondaryContainer,
+                    ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 16),
-            FilledButton.icon(
-              onPressed: () => _handleImport(context, ref),
-              icon: const Icon(Icons.file_upload),
-              label: const Text('Import'),
             ),
           ],
         ),
@@ -282,46 +290,59 @@ class DashboardScreen extends ConsumerWidget {
   }
 
   Widget _buildCountCards(Map<String, int> counts) {
-    return Wrap(
-      spacing: 16,
-      runSpacing: 16,
-      children: [
-        _CountCard(
-          label: 'Series',
-          count: counts['series'] ?? 0,
-          icon: Icons.category,
-        ),
-        _CountCard(
-          label: 'Books',
-          count: counts['books'] ?? 0,
-          icon: Icons.book,
-        ),
-        _CountCard(
-          label: 'Levels',
-          count: counts['levels'] ?? 0,
-          icon: Icons.layers,
-        ),
-        _CountCard(
-          label: 'Questions',
-          count: counts['questions'] ?? 0,
-          icon: Icons.quiz,
-        ),
-      ],
+    final cards = [
+      _CountCard(
+        label: 'Series',
+        count: counts['series'] ?? 0,
+        icon: Icons.category,
+      ),
+      _CountCard(label: 'Books', count: counts['books'] ?? 0, icon: Icons.book),
+      _CountCard(
+        label: 'Levels',
+        count: counts['levels'] ?? 0,
+        icon: Icons.layers,
+      ),
+      _CountCard(
+        label: 'Questions',
+        count: counts['questions'] ?? 0,
+        icon: Icons.quiz,
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        const gap = 12.0;
+        final columns = width >= 600
+            ? 4
+            : width >= 228
+            ? 2
+            : 1;
+        final cardWidth = (width - (columns - 1) * gap) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final card in cards) SizedBox(width: cardWidth, child: card),
+          ],
+        );
+      },
     );
   }
 
   Widget _buildHealthScore(
     BuildContext context,
+    WidgetRef ref,
     double score,
     int errorCount,
     int warningCount,
   ) {
     final scheme = Theme.of(context).colorScheme;
+    final notice = ref.watch(assetCheckNoticeProvider);
     final color = score >= 80
         ? scheme.primary
         : score >= 50
-            ? scheme.tertiary
-            : scheme.error;
+        ? scheme.tertiary
+        : scheme.error;
 
     // Skoru düşüren warning'ler hiçbir yerde görünmüyordu; "some issues"
     // demek yerine kaç error / kaç warning olduğunu yaz.
@@ -339,30 +360,40 @@ class DashboardScreen extends ConsumerWidget {
         padding: const EdgeInsets.all(24),
         child: Row(
           children: [
-            SizedBox(
-              width: 80,
-              height: 80,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CircularProgressIndicator(
-                    value: score / 100.0,
-                    strokeWidth: 8,
-                    backgroundColor: scheme.surfaceContainerHighest,
-                    valueColor: AlwaysStoppedAnimation<Color>(color),
-                  ),
-                  Center(
-                    child: Text(
-                      '${score.toInt()}%',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: color,
-                          ),
+            if (notice != null)
+              Icon(
+                notice.state == AssetCheckState.pending
+                    ? Icons.hourglass_top
+                    : Icons.cloud_off_outlined,
+                color: scheme.onSurfaceVariant,
+                size: 36,
+              )
+            else
+              SizedBox(
+                width: 80,
+                height: 80,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CircularProgressIndicator(
+                      value: score / 100.0,
+                      strokeWidth: 8,
+                      backgroundColor: scheme.surfaceContainerHighest,
+                      valueColor: AlwaysStoppedAnimation<Color>(color),
                     ),
-                  ),
-                ],
+                    Center(
+                      child: Text(
+                        '${score.toInt()}%',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: color,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             const SizedBox(width: 24),
             // Expanded olmadan dar pencerede satır taşıyordu.
             Expanded(
@@ -374,12 +405,21 @@ class DashboardScreen extends ConsumerWidget {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    summary,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                  ),
+                  if (notice != null)
+                    Semantics(liveRegion: true, child: Text(notice.message)),
+                  if (parts.isNotEmpty || notice == null)
+                    Text(
+                      summary,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  if (notice?.state == AssetCheckState.incomplete)
+                    TextButton.icon(
+                      onPressed: () => retryAssetChecks(ref),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Re-run asset checks'),
+                    ),
                 ],
               ),
             ),
@@ -400,7 +440,13 @@ class DashboardScreen extends ConsumerWidget {
       spacing: 12,
       runSpacing: 12,
       children: [
-        FilledButton.icon(
+        if (hasContent)
+          FilledButton.icon(
+            onPressed: () => context.go('/explorer'),
+            icon: const Icon(Icons.account_tree_outlined),
+            label: const Text('Open Explorer'),
+          ),
+        FilledButton.tonalIcon(
           onPressed: () => context.go('/validation'),
           icon: const Icon(Icons.verified),
           label: const Text('Validate All'),
@@ -409,8 +455,8 @@ class DashboardScreen extends ConsumerWidget {
           message: canExport
               ? 'Download every content file as a ZIP archive'
               : isLoading
-                  ? 'Wait for the asset server load to finish'
-                  : 'Nothing to export yet — import content first',
+              ? 'Wait for the asset server load to finish'
+              : 'Nothing to export yet — import content first',
           child: FilledButton.tonalIcon(
             onPressed: canExport ? () => _handleExport(context, ref) : null,
             icon: const Icon(Icons.file_download),
@@ -834,7 +880,7 @@ class _CountCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -842,16 +888,16 @@ class _CountCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               '$count',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),
             Text(
               label,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ],
         ),

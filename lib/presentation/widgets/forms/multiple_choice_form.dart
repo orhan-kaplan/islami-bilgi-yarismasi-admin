@@ -300,7 +300,9 @@ class _MultipleChoiceFormState extends State<MultipleChoiceForm> {
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
             key: ValueKey('mc_correct_$_externalSyncRevision'),
-            initialValue: _correctOption,
+            initialValue: const {'A', 'B', 'C', 'D'}.contains(_correctOption)
+                ? _correctOption
+                : null,
             decoration: const InputDecoration(
               labelText: 'Correct Option *',
             ),

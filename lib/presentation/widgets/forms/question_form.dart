@@ -147,7 +147,8 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
 
   /// Switching the question type resets the sub-form; ask before discarding text.
   Future<void> _changeType(String value) async {
-    if (_currentQuestionText.trim().isNotEmpty) {
+    if (_typeLabels.containsKey(_selectedType) &&
+        _currentQuestionText.trim().isNotEmpty) {
       final confirmed = await ConfirmDialog.show(
         context: context,
         title: 'Change question type?',
@@ -161,8 +162,7 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
     setState(() {
       _selectedType = value;
       _subFormDirty = false;
-      _currentQuestionText =
-          (widget.question?.type == value) ? widget.question!.questionText : '';
+      _currentQuestionText = _questionForForm?.questionText ?? '';
     });
     _updateFormDirtyFlag();
   }
@@ -223,7 +223,8 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
             key: ValueKey('question_type_$_externalSyncRevision'),
-            initialValue: _selectedType,
+            initialValue: _typeLabels.containsKey(_selectedType) ? _selectedType : null,
+            isExpanded: true,
             decoration: const InputDecoration(
               labelText: 'Question Type',
             ),
@@ -254,12 +255,18 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
     );
   }
 
-  Widget _buildTypeForm() {
-    // When type changes, we pass null for question to reset the form,
-    // unless the existing question matches the selected type.
-    final questionForForm =
-        (widget.question?.type == _selectedType) ? widget.question : null;
+  // An unsupported imported type has no active draft. Keep its saved
+  // fields available when the editor picks a supported type to repair it.
+  QuestionModel? get _questionForForm {
+    final source = widget.question;
+    if (source == null || source.type == _selectedType) return source;
+    return _typeLabels.containsKey(source.type)
+        ? null
+        : source.copyWith(type: _selectedType);
+  }
 
+  Widget _buildTypeForm() {
+    final questionForForm = _questionForForm;
     return switch (_selectedType) {
       'multiple_choice' => MultipleChoiceForm(
           key: ValueKey('mc_$_selectedType'),
@@ -293,14 +300,7 @@ class _QuestionFormState extends ConsumerState<QuestionForm> {
           draftController: _draftController,
           onDirtyChanged: _onSubFormDirtyChanged,
         ),
-      _ => MultipleChoiceForm(
-          key: ValueKey('default_$_selectedType'),
-          question: questionForForm,
-          onSave: _handleSave,
-          onQuestionTextChanged: _onQuestionTextChanged,
-          draftController: _draftController,
-          onDirtyChanged: _onSubFormDirtyChanged,
-        ),
+      _ => Text('Unknown question type "$_selectedType". Select a type to edit this question.'),
     };
   }
 }

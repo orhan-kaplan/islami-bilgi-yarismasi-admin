@@ -74,9 +74,8 @@ Unsaved changes varken tarayıcı sekmesini kapatmaya çalışıldığında nati
 Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
 
 **Gösterilen bilgiler:**
-- Aggregate sayı kartları (Series, Books, Levels, Questions)
-- Health Score (dairesel ilerleme göstergesi, %0–100) + skoru düşüren
-  error/warning sayısı ("2 errors · 5 warnings need attention")
+- Series, Books, Levels ve Questions sayaçları kullanılabilir genişliğe göre dört, iki veya tek sütunda gösterilir
+- İçerik varsa Health Score kartı hata ve uyarı sayılarını gösterir. Görsel denetimi sürerken, sunucu çevrimdışıyken veya denetim eksik kaldığında yüzde ve başarı mesajı yerine denetim durumu görünür. Eksik denetim "Re-run asset checks" ile tekrarlanabilir
 - Auto-load durumu (loading banner, failed banner with retry). Failed banner
   hatanın kendisini de gösterir; `/api/health` cevap verdiyse "sunucuyu başlat"
   komutu yerine bozuk dosyayı bildirir (`autoLoadErrorProvider`)
@@ -97,17 +96,18 @@ Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
   - Bağlıyken ID'si olmayan sorular için sunucuda bir ID aralığı rezerve edilir (`reserveIds(IdKind.question, count: n)`) ve numaralama oradan başlar; rezerve edilemezse "Nothing was imported" denir ve hiçbir şey uygulanmaz. Bağlı değilken yerel sayaçlar kullanılır
   - Bağlıyken import sonrası tüm dosyalar `queueAllFiles()` ile yazılmak üzere zamanlanır
 - "Export ZIP" butonu → `zipExporterProvider` → tarayıcı indirme
-  - İçerik yokken devre dışı, sebebi tooltip'te
+  - İçerik yokken veya auto-load sürerken devre dışı, sebebi tooltip'te
   - ZIP indirmesi sunucuya yazmaz: yalnız **bağlı değilken** saved baseline'ı
     ilerletir, aksi halde dirty göstergesi susardı (Ctrl+E ile aynı `exportZipDownload`)
   - Validation dışı hatalar "Export Failed" dialogunda gösterilir
+- "Open Explorer" → içerik varsa `/explorer` sayfasını açar
 - "Validate All" butonu → `/validation` sayfasına yönlendirme
 - "Retry" butonu (auto-load başarısız olduğunda) → `performAutoLoad()` tekrar dener
 
 **Kullandığı provider'lar:**
 - `autoLoadProvider` / `autoLoadErrorProvider` — Auto-load durumu ve hata detayı
 - `totalCountsProvider` — Aggregate sayılar
-- `healthScoreProvider` — Sağlık skoru
+- `healthScoreProvider` / `assetCheckNoticeProvider` — Sağlık skoru ve görsel denetimi durumu
 - `validationErrorsProvider` / `validationWarningsProvider` — Sorun listeleri
 - `contentStateProvider` — Import/export için state erişimi
 - `zipExporterProvider` — Export servisi
@@ -121,23 +121,25 @@ Master-detail layout ile içerik ağacını görüntüler ve düzenler.
 **Layout:**
 ```
 Column
-├── Toolbar (undo, redo, unsaved indicator, bulk add, JSON preview toggle)
+├── Toolbar (overview, undo, redo, unsaved indicator, bulk add, JSON preview toggle)
 └── Row
     ├── TreePanel (sol, resizable 200-600px) — Hiyerarşik ağaç + arama + drag-drop
     ├── Resizable Divider (sürüklenebilir)
-    ├── EditPanel (orta, Expanded) — Seçili öğenin düzenleme formu
-    └── JsonPreviewPanel (sağ, 300px, opsiyonel) — Seçili öğenin JSON çıktısı
+    ├── EditPanel (orta, Expanded) — ExplorerOverview veya seçili öğenin düzenleme formu
+    └── JsonPreviewPanel (sağ, 180–300px, opsiyonel) — Seçili öğenin JSON çıktısı
 ```
+
+Düzenleme alanı 300 pikselin altına indiğinde önce ağaç, ardından açıksa JSON önizlemesi daraltılır.
 
 **Toolbar özellikleri:**
 - Undo/Redo butonları (canUndo/canRedo durumuna göre aktif/pasif)
-- Unsaved changes göstergesi (turuncu nokta + metin) — yalnızca dirty iken
-- "Değişiklikler" butonu (yalnızca dirty iken) → `changelogProvider`'ı listeleyen dialog
+- "Show Explorer overview" seçimi kaldırır. Kaydedilmemiş taslak varsa önce onay istenir
+- Kaydedilmemiş değişiklik varsa "Changes" düğmesi `changelogProvider` listesini açar. Dar araç çubuğunda aynı işlev "Unsaved changes" simgesindedir
 - "Bulk Add Questions" butonu (sadece level seçiliyken görünür)
 - JSON Preview toggle butonu
 
 **Arama:**
-- TreePanel üstünde arama alanı (Ctrl+F ile focus)
+- TreePanel üstünde arama alanı (Ctrl+F ile focus, "Clear search" ile temizleme)
 - Türkçe-duyarlı case-insensitive arama; sorgu trim edilir ve yazma 200 ms durunca uygulanır (`debouncedSearchQueryProvider`)
 - Sadece eşleşen öğeler ve ataları gösterilir
 - Eşleşen öğeler highlight edilir (bold + primary color)
@@ -168,16 +170,17 @@ Column
 
 - Hepsi `ConfirmDialog` ile onay ister; iptal edilirse state'e de geçmişe de dokunulmaz.
 - Guard bloklarsa undo yığınına hiçbir şey yazılmaz.
-- Silme başarılıysa `_selectedItem` temizlenir ve panel "Select an item to edit"e
-  döner — aksi halde EditPanel aynı `ValueKey`'i koruyup form State'ini yeniden
-  kullanıyor, silinen kayıt eski değerleriyle dolu bir "create" formuna dönüşüyordu.
+- Silme başarılıysa `explorerSelectionProvider` temizlenir ve panel `ExplorerOverview` görünümüne döner.
 - Create modundaki formlarda silme butonu yoktur.
+
+Yeni kitapta `book_order` seçili serideki kitap sayısının bir fazlasıdır. `BookForm` seri değiştiğinde önizlemeyi günceller ve kayıt sırasında sırayı yeniden hesaplar.
 
 **Oluşturma formlarında ID (`CreateFormId` mixin, `widgets/forms/create_form_id.dart`):** SeriesForm / BookForm / LevelForm create modunda salt okunur ID alanı, yükleme adı ve kayıt hep aynı numarayı kullanır. Bağlı değilken form bir sonraki yerel ID'yi gösterir ve sayaçlar yükseldikçe (başka form kaydetti, undo, birleştirme) onu izler. Bağlıyken ID, ilk kalıcı ihtiyaçta (görsel yükleme ya da Save) sunucuda rezerve edilir (`claimCreateId`); öncesinde alan yalnızca bir sonraki yerel ID'yi önizler, rezervasyon başka oturum o ID'yi aldıysa daha yükseğe düşebilir. Rezerve edilip kaydedilmeyen ID boşta kalır (ID'ler kalıcı olduğundan boşluk zararsızdır). `guardedSave` çift tıklamayı / Enter+tıklamayı tek kayda indirir (ikincisi alınmış ID'yi kullanımda bulup rezervasyonsuz taze ID alırdı). Kayıt `add*`'in döndürdüğü ID'ye yönlendirir; BookForm'da ID kayıt anında değişirse varsayılan `book_<id>.json` dosya adı da yeni ID'ye taşınır.
 
 **Düzenleme formlarına dışarıdan gelen güncelleme (`form_field_sync.dart`):** Üst widget ağaçta başka bir yerde olan her değişiklikte (sıralama `level_order`'ı yeniden numaralar, toplu ekleme, undo) forma yeni model örneği verir. `didUpdateWidget` artık tüm alanları sıfırlamaz: alan yalnızca model o alanı değiştirdiyse **ve** alan hâlâ önceki model değerini gösteriyorsa (kullanıcı dokunmadıysa) güncellenir (`syncTextFromModel` / `syncValueFromModel`); başka bir kayda geçildiyse hepsi sıfırlanır. Eskiden yazılmış ama kaydedilmemiş girdi sessizce siliniyor, `formDraftDirtyProvider` ise true kalıyordu. Level/Book/Series formları ve soru alt formları (çoktan seçmeli, true/false, sıralama, eşleştirme) bunu kullanır.
 
 **Formların kaydı bloklayan içeriği engellemesi:**
+- Eksik seri bağlantısında `BookForm`, geçersiz doğru şıkta `MultipleChoiceForm` ilgili seçimi boş gösterir. Bilinmeyen soru türünde `QuestionForm` desteklenen bir tür seçilmesini ister ve mevcut soru alanlarını yeni forma aktarır.
 - `MultipleChoiceForm`: Option C/D zorunludur (boş veya boşluktan oluşan değer reddedilir);
   boş bir şıkkı `correct_option` olarak seçmek de reddedilir — bkz. VALIDATION_RULES.md kural 10.18 ve 10.21.
 - `SortingForm` / `MultipleChoiceForm` / `MatchingForm`: tekrar eden içerik (sorting öğeleri trim sonrası birebir; çoktan seçmeli şıklar ve matching'in her sütunu Türkçe-duyarsız-harf) çakışan alanda adını veren hata (`Same as Option B ...`, `Same as Pair B`) ile reddedilir — bkz. VALIDATION_RULES.md kural 10.22, 10.23, 10.24. `TrueFalseForm` şık metinlerini `ValidationRules.trueFalseOptionA/B`'den yazar (kural 10.25).
@@ -200,13 +203,14 @@ class CreateBook extends SelectedItem { final int seriesId; }
 class CreateLevel extends SelectedItem { final String contentFile; final int bookId; }
 class CreateQuestion extends SelectedItem { final String contentFile; final int levelId; }
 ```
-`null` → panel "Select an item to edit" gösterir (başlangıç ve silme sonrası).
+`null` → `ExplorerOverview` açılır. "New series" ve en az bir seri varsa "New book" oluşturma formlarını açar. "Recently edited" geri alma geçmişinden hâlâ mevcut olan en fazla beş farklı seri, kitap, bölüm veya kimlikli soruyu listeler.
 Ağaçtaki `+` butonları (Add Series / Add Book / Add Level / Add Question) ilgili
 `Create*` variant'ını seçer.
 
 **Kullandığı provider'lar:**
 - `contentStateProvider` — CRUD işlemleri
-- `historyProvider` — Undo/redo
+- `explorerSelectionProvider` — Seçili öğe veya oluşturma formu
+- `historyProvider` — Undo/redo ve son düzenlemeler
 - `canUndoProvider`, `canRedoProvider` — Buton durumları
 - `isDirtyProvider` — Unsaved indicator
 - `jsonPreviewVisibleProvider` — JSON panel toggle
@@ -228,7 +232,7 @@ Ağaçtaki `+` butonları (Add Series / Add Book / Add Level / Add Question) ilg
 
 **Kullanıcı etkileşimleri:**
 - Yeni ödül ekleme — "Unlock Book" listesinde yalnızca henüz ödülü olmayan kitaplar çıkar (kitap başına tek ödül)
-- Mevcut ödülü düzenleme — kendi kitabı listede kalır, ödülü olan diğer kitaplar çıkmaz
+- Mevcut ödülü düzenleme — kendi kitabı listede kalır, ödülü olan diğer kitaplar çıkmaz. Bağlı kitap bulunamazsa "Unlock Book" seçimi boş açılır
 - Ödül silme (onay dialogu; iptal edilirse geçmişe de yazılmaz)
 - Ödül önizleme (telefon mockup'ı)
 
@@ -402,25 +406,20 @@ Tüm validasyon sonuçlarını detaylı gösterir.
 - Warning bölümü: Turuncu ikonlu warning listesi
 - Her issue: sourceFile, jsonPath, message
 - Toplam error/warning sayıları (AppBar chip'leri)
-- Sunucu bağlı değilse veya asset kontrolü hata verdiyse "Asset checks skipped"
-  banner'ı — hem liste boşken (standalone, ortada) hem doluyken (üstte kart
-  olarak) gösterilir; bu durumda eksik görsel uyarıları rapora hiç girmemiştir
+- Görsel denetiminin sürdüğü, atlandığı veya eksik kaldığı hem boş raporda hem de sorun listesinin üstünde belirtilir. Listelenemeyen dizinler bildirime eklenir. Başarı mesajı tüm denetimler tamamlanıp sorun kalmadığında gösterilir
 
 **Kullanıcı etkileşimleri:**
-- Hata detaylarını inceleme
-- JSON path ile sorunlu alanı bulma
+- `issue_editor.dart` dizi indekslerini kaynak dosyanın özgün sırasına göre çözer. Tek bir hedef belirlenebiliyorsa seri, kitap, bölüm ve sorular "Edit in Explorer" ile açılır. Kaydedilmemiş taslak varsa `selectExplorerItem` seçimi değiştirmeden önce onay ister. Seçim başarılı olunca arama temizlenir. Hadis ve ödüller kendi düzenleme diyaloglarında açılır
+- `asset_image` uyarısında kısayol yalnızca aynı dosyada o yolu kullanan tek bir kitap, bölüm veya ödül varsa görünür
 - Satırdaki kopyala ikonu → `jsonPath`'i panoya kopyalar (Explorer'da elle arama
   gerekmez)
-- AppBar'daki "Re-run asset checks" (refresh) ikonu → `assetListProvider`'ı (önbellekteki
-  dizin listeleri) ve `missingAssetValidationProvider`'ı invalidate eder; böylece
-  admin aracı dışında değişen dosyalar da görülür. Asset sekmeleri ve görsel/Lottie
+- AppBar'daki "Re-run asset checks" ikonu `retryAssetChecks` ile `assetListProvider` ve `assetInspectionProvider` önbelleklerini yeniler. Asset sekmeleri ve görsel/Lottie
   seçicileri yüklemeden sonra ilgili dizini zaten kendileri invalidate eder, bu yüzden
   uyarı çoğu zaman elle tazelemeden düşer
 
 **Kullandığı provider'lar:**
-- `validationErrorsProvider` — Error-level issue'lar (`ContentValidator` + eksik asset uyarıları)
-- `validationWarningsProvider` — Warning-level issue'lar
-- `isServerConnectedProvider` — Asset kontrolünün atlanıp atlanmadığını belirlemek için
-- `missingAssetValidationProvider` — Asset kontrolünün kendisi (hata/loading durumu banner'ı tetikler)
+- `validationErrorsProvider` — `ContentValidator` hataları
+- `validationWarningsProvider` — `ContentValidator` ve eksik görsel uyarıları
+- `assetCheckNoticeProvider` — Denetim durumu ve listelenemeyen dizinler
 
 `healthScoreProvider` bu ekranda kullanılmaz — sağlık skoru yalnızca DashboardScreen'de gösterilir.

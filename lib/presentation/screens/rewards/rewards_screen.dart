@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/models/book_model.dart';
 import '../../../data/models/reward_model.dart';
 import '../../../data/services/asset_path_utils.dart';
 import '../../providers/connectivity_providers.dart';
@@ -100,7 +101,7 @@ class RewardsScreen extends ConsumerWidget {
                             IconButton(
                               icon: const Icon(Icons.edit_outlined),
                               tooltip: 'Edit reward',
-                              onPressed: () => _showEditRewardDialog(
+                              onPressed: () => showEditor(
                                 context,
                                 ref,
                                 index,
@@ -172,7 +173,7 @@ class RewardsScreen extends ConsumerWidget {
     );
   }
 
-  void _showEditRewardDialog(
+  static void showEditor(
     BuildContext context,
     WidgetRef ref,
     int index,
@@ -291,7 +292,7 @@ class _RewardFormDialog extends ConsumerStatefulWidget {
   });
 
   final RewardModel? reward;
-  final List<dynamic> books;
+  final List<BookModel> books;
   final ValueChanged<RewardModel> onSave;
 
   @override
@@ -315,7 +316,8 @@ class _RewardFormDialogState extends ConsumerState<_RewardFormDialog> {
     _descriptionController =
         TextEditingController(text: widget.reward?.description ?? '');
     _assetImage = widget.reward?.assetImage ?? '';
-    _selectedBookId = widget.reward?.unlockBookId;
+    final linkedId = widget.reward?.unlockBookId;
+    _selectedBookId = widget.books.where((b) => b.id == linkedId).singleOrNull?.id;
   }
 
   @override
@@ -415,14 +417,15 @@ class _RewardFormDialogState extends ConsumerState<_RewardFormDialog> {
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
                   initialValue: _selectedBookId,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Unlock Book *',
                     border: OutlineInputBorder(),
                   ),
                   items: widget.books
                       .map((b) => DropdownMenuItem(
-                            value: (b as dynamic).id as int,
-                            child: Text((b as dynamic).title as String),
+                            value: b.id,
+                            child: Text(b.title, overflow: TextOverflow.ellipsis),
                           ))
                       .toList(),
                   onChanged: (value) =>

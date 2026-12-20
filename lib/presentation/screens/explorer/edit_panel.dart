@@ -12,6 +12,7 @@ import '../../widgets/forms/level_form.dart';
 import '../../widgets/forms/question_form.dart';
 import '../../widgets/forms/series_form.dart';
 import 'content_explorer_screen.dart';
+import 'explorer_overview.dart';
 
 /// Right panel of the Content Explorer that shows a context-sensitive edit form
 /// based on the currently selected item.
@@ -39,9 +40,7 @@ class EditPanel extends ConsumerWidget {
     final item = selectedItem;
 
     if (item == null) {
-      return const Center(
-        child: Text('Select an item to edit'),
-      );
+      return const ExplorerOverview();
     }
 
     return switch (item) {

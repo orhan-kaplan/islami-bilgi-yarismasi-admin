@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/admin_theme.dart';
 import '../../../data/models/id_counters.dart';
 import '../../providers/auto_save_providers.dart';
 import '../../providers/changelog_provider.dart';
@@ -80,6 +81,80 @@ class CreateQuestion extends SelectedItem {
 // Content Explorer Screen — master-detail layout.
 // ---------------------------------------------------------------------------
 
+final explorerSelectionProvider = StateProvider<SelectedItem?>((ref) => null);
+
+bool _isSameSelection(SelectedItem? a, SelectedItem? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null) return false;
+  return switch ((a, b)) {
+    (
+      SelectedSeries(seriesId: final idA),
+      SelectedSeries(seriesId: final idB),
+    ) =>
+      idA == idB,
+    (SelectedBook(bookId: final idA), SelectedBook(bookId: final idB)) =>
+      idA == idB,
+    (
+      SelectedLevel(contentFile: final fA, levelId: final idA),
+      SelectedLevel(contentFile: final fB, levelId: final idB),
+    ) =>
+      fA == fB && idA == idB,
+    (
+      SelectedQuestion(
+        contentFile: final fA,
+        levelId: final lA,
+        questionIndex: final qA,
+      ),
+      SelectedQuestion(
+        contentFile: final fB,
+        levelId: final lB,
+        questionIndex: final qB,
+      ),
+    ) =>
+      fA == fB && lA == lB && qA == qB,
+    (CreateSeries(), CreateSeries()) => true,
+    (CreateBook(seriesId: final sA), CreateBook(seriesId: final sB)) =>
+      sA == sB,
+    (
+      CreateLevel(contentFile: final fA, bookId: final bA),
+      CreateLevel(contentFile: final fB, bookId: final bB),
+    ) =>
+      fA == fB && bA == bB,
+    (
+      CreateQuestion(contentFile: final fA, levelId: final lA),
+      CreateQuestion(contentFile: final fB, levelId: final lB),
+    ) =>
+      fA == fB && lA == lB,
+    _ => false,
+  };
+}
+
+/// Validation links and tree clicks must respect the same draft guard.
+Future<bool> selectExplorerItem(
+  BuildContext context,
+  WidgetRef ref,
+  SelectedItem? item,
+) async {
+  if (_isSameSelection(ref.read(explorerSelectionProvider), item)) return true;
+
+  if (ref.read(formDraftDirtyProvider)) {
+    final discard = await ConfirmDialog.show(
+      context: context,
+      title: 'Discard unsaved changes?',
+      message:
+          'You have unsaved changes in the current form. Switching items '
+          'will discard them.',
+      confirmLabel: 'Discard',
+      isDestructive: true,
+    );
+    if (!discard || !context.mounted) return false;
+    ref.read(formDraftDirtyProvider.notifier).state = false;
+  }
+
+  ref.read(explorerSelectionProvider.notifier).state = item;
+  return true;
+}
+
 /// Master-detail layout: left panel (tree, ~300px) + right panel (edit form).
 class ContentExplorerScreen extends ConsumerStatefulWidget {
   const ContentExplorerScreen({super.key});
@@ -90,7 +165,6 @@ class ContentExplorerScreen extends ConsumerStatefulWidget {
 }
 
 class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
-  SelectedItem? _selectedItem;
   double _treeWidth = 300;
 
   static const double _minTreeWidth = 200;
@@ -102,91 +176,25 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
   /// indiriyordu — formun kendi yatay padding'i tek başına 32px.
   static const double _minEditPanelWidth = 300;
 
-  bool _isSameSelection(SelectedItem? a, SelectedItem? b) {
-    if (identical(a, b)) return true;
-    if (a == null || b == null) return false;
-    return switch ((a, b)) {
-      (SelectedSeries(seriesId: final idA), SelectedSeries(seriesId: final idB)) =>
-        idA == idB,
-      (SelectedBook(bookId: final idA), SelectedBook(bookId: final idB)) =>
-        idA == idB,
-      (
-        SelectedLevel(contentFile: final fA, levelId: final idA),
-        SelectedLevel(contentFile: final fB, levelId: final idB),
-      ) =>
-        fA == fB && idA == idB,
-      (
-        SelectedQuestion(
-          contentFile: final fA,
-          levelId: final lA,
-          questionIndex: final qA,
-        ),
-        SelectedQuestion(
-          contentFile: final fB,
-          levelId: final lB,
-          questionIndex: final qB,
-        ),
-      ) =>
-        fA == fB && lA == lB && qA == qB,
-      (CreateSeries(), CreateSeries()) => true,
-      (CreateBook(seriesId: final sA), CreateBook(seriesId: final sB)) =>
-        sA == sB,
-      (
-        CreateLevel(contentFile: final fA, bookId: final bA),
-        CreateLevel(contentFile: final fB, bookId: final bB),
-      ) =>
-        fA == fB && bA == bB,
-      (
-        CreateQuestion(contentFile: final fA, levelId: final lA),
-        CreateQuestion(contentFile: final fB, levelId: final lB),
-      ) =>
-        fA == fB && lA == lB,
-      _ => false,
-    };
-  }
-
-  Future<void> _onItemSelected(SelectedItem item) async {
-    if (_isSameSelection(_selectedItem, item)) return;
-
-    if (ref.read(formDraftDirtyProvider)) {
-      final discard = await ConfirmDialog.show(
-        context: context,
-        title: 'Discard unsaved changes?',
-        message:
-            'You have unsaved changes in the current form. Switching items '
-            'will discard them.',
-        confirmLabel: 'Discard',
-        isDestructive: true,
-      );
-      if (!discard || !mounted) return;
-      ref.read(formDraftDirtyProvider.notifier).state = false;
-    }
-
-    setState(() {
-      _selectedItem = item;
-    });
+  void _onItemSelected(SelectedItem? item) {
+    selectExplorerItem(context, ref, item);
   }
 
   /// Clears selection without prompting after a created item transitions to edit
   /// mode (where save already cleared the draft dirty state).
   void _onItemCreated(SelectedItem item) {
     ref.read(formDraftDirtyProvider.notifier).state = false;
-    setState(() {
-      _selectedItem = item;
-    });
+    ref.read(explorerSelectionProvider.notifier).state = item;
   }
 
   void _onItemDeleted() {
     ref.read(formDraftDirtyProvider.notifier).state = false;
-    setState(() {
-      _selectedItem = null;
-    });
+    ref.read(explorerSelectionProvider.notifier).state = null;
   }
 
   void _handleUndo() {
     final currentState = ref.read(contentStateProvider);
-    final restored =
-        ref.read(historyProvider.notifier).undo(currentState);
+    final restored = ref.read(historyProvider.notifier).undo(currentState);
     if (restored != null) {
       ref.read(formDraftDirtyProvider.notifier).state = false;
       ref.read(contentStateProvider.notifier).importContent(restored);
@@ -195,8 +203,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
 
   void _handleRedo() {
     final currentState = ref.read(contentStateProvider);
-    final restored =
-        ref.read(historyProvider.notifier).redo(currentState);
+    final restored = ref.read(historyProvider.notifier).redo(currentState);
     if (restored != null) {
       ref.read(formDraftDirtyProvider.notifier).state = false;
       ref.read(contentStateProvider.notifier).importContent(restored);
@@ -204,7 +211,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
   }
 
   Future<void> _handleBulkAdd() async {
-    final selected = _selectedItem;
+    final selected = ref.read(explorerSelectionProvider);
     if (selected is! SelectedLevel) return;
 
     final questions = await showBulkAddDialog(context);
@@ -215,14 +222,21 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     // them.
     final int? firstId;
     try {
-      firstId = await reserveCreateIds(ref, IdKind.question,
-          count: questions.length);
+      firstId = await reserveCreateIds(
+        ref,
+        IdKind.question,
+        count: questions.length,
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('No questions added: could not reserve new ids on the '
-            'asset server ($e)'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'No questions added: could not reserve new ids on the '
+            'asset server ($e)',
+          ),
+        ),
+      );
       return;
     }
     if (!mounted) return;
@@ -237,9 +251,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
       contentNotifier.addQuestion(
         selected.contentFile,
         selected.levelId,
-        firstId == null
-            ? questions[i]
-            : questions[i].copyWith(id: firstId + i),
+        firstId == null ? questions[i] : questions[i].copyWith(id: firstId + i),
       );
     }
 
@@ -248,9 +260,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     // yazmıyordu.
     final count = questions.length;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$count question${count == 1 ? '' : 's'} added'),
-      ),
+      SnackBar(content: Text('$count question${count == 1 ? '' : 's'} added')),
     );
   }
 
@@ -316,16 +326,17 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
     var edit = available - dividers - tree - json;
 
     if (edit < _minEditPanelWidth) {
-      final shrink =
-          math.min(tree - _minTreeWidth, _minEditPanelWidth - edit);
+      final shrink = math.min(tree - _minTreeWidth, _minEditPanelWidth - edit);
       if (shrink > 0) {
         tree -= shrink;
         edit += shrink;
       }
     }
     if (edit < _minEditPanelWidth && json > 0) {
-      final shrink =
-          math.min(json - _minJsonPreviewWidth, _minEditPanelWidth - edit);
+      final shrink = math.min(
+        json - _minJsonPreviewWidth,
+        _minEditPanelWidth - edit,
+      );
       if (shrink > 0) {
         json -= shrink;
         edit += shrink;
@@ -337,6 +348,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final selectedItem = ref.watch(explorerSelectionProvider);
     final canUndo = ref.watch(canUndoProvider);
     final canRedo = ref.watch(canRedoProvider);
     final isDirty = ref.watch(isDirtyProvider);
@@ -353,83 +365,90 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
               border: Border(
-                bottom: BorderSide(
-                  color: Theme.of(context).dividerColor,
-                ),
+                bottom: BorderSide(color: Theme.of(context).dividerColor),
               ),
             ),
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.undo),
-                  tooltip: 'Undo',
-                  onPressed: canUndo ? _handleUndo : null,
-                ),
-                IconButton(
-                  icon: const Icon(Icons.redo),
-                  tooltip: 'Redo',
-                  onPressed: canRedo ? _handleRedo : null,
-                ),
-                if (isDirty)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: const BoxDecoration(
-                        color: Colors.orange,
-                        shape: BoxShape.circle,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compact = constraints.maxWidth < (isDirty ? 920 : 500);
+                final warning = context.adminColors.warning;
+                return Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.home_outlined),
+                      tooltip: 'Show Explorer overview',
+                      onPressed: selectedItem == null
+                          ? null
+                          : () => _onItemSelected(null),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.undo),
+                      tooltip: 'Undo',
+                      onPressed: canUndo ? _handleUndo : null,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.redo),
+                      tooltip: 'Redo',
+                      onPressed: canRedo ? _handleRedo : null,
+                    ),
+                    if (isDirty && compact)
+                      IconButton(
+                        tooltip: 'Unsaved changes',
+                        onPressed: () => _showChangelogDialog(context, ref),
+                        icon: Icon(Icons.history, color: warning),
+                      )
+                    else if (isDirty) ...[
+                      const SizedBox(width: 8),
+                      Icon(Icons.circle, size: 10, color: warning),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Unsaved changes',
+                        style: TextStyle(fontSize: 12, color: warning),
                       ),
-                    ),
-                  ),
-                if (isDirty)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4),
-                    child: Text(
-                      'Unsaved changes',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.orange,
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        onPressed: () => _showChangelogDialog(context, ref),
+                        icon: const Icon(Icons.history, size: 16),
+                        label: const Text('Changes'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: warning,
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
                       ),
-                    ),
-                  ),
-                if (isDirty)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: TextButton.icon(
-                      onPressed: () => _showChangelogDialog(context, ref),
-                      icon: const Icon(Icons.history, size: 16),
-                      label: const Text('Changes'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.orange,
-                        textStyle: const TextStyle(fontSize: 12),
+                    ],
+                    const Spacer(),
+                    if (selectedItem is SelectedLevel)
+                      if (compact)
+                        IconButton(
+                          tooltip: 'Bulk Add Questions',
+                          onPressed: _handleBulkAdd,
+                          icon: const Icon(Icons.playlist_add),
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilledButton.icon(
+                            onPressed: _handleBulkAdd,
+                            icon: const Icon(Icons.playlist_add, size: 18),
+                            label: const Text('Bulk Add Questions'),
+                          ),
+                        ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.data_object,
+                        color: jsonPreviewVisible
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
                       ),
+                      tooltip: 'Toggle JSON Preview',
+                      onPressed: () {
+                        ref.read(jsonPreviewVisibleProvider.notifier).state =
+                            !jsonPreviewVisible;
+                      },
                     ),
-                  ),
-                const Spacer(),
-                if (_selectedItem is SelectedLevel)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilledButton.icon(
-                      onPressed: _handleBulkAdd,
-                      icon: const Icon(Icons.playlist_add, size: 18),
-                      label: const Text('Bulk Add Questions'),
-                    ),
-                  ),
-                IconButton(
-                  icon: Icon(
-                    Icons.data_object,
-                    color: jsonPreviewVisible
-                        ? Theme.of(context).colorScheme.primary
-                        : null,
-                  ),
-                  tooltip: 'Toggle JSON Preview',
-                  onPressed: () {
-                    ref.read(jsonPreviewVisibleProvider.notifier).state =
-                        !jsonPreviewVisible;
-                  },
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -448,7 +467,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
                     width: treeWidth,
                     child: TreePanel(
                       onItemSelected: _onItemSelected,
-                      selectedItem: _selectedItem,
+                      selectedItem: selectedItem,
                     ),
                   ),
                   MouseRegion(
@@ -456,8 +475,10 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
                     child: GestureDetector(
                       onHorizontalDragUpdate: (details) {
                         setState(() {
-                          _treeWidth = (treeWidth + details.delta.dx)
-                              .clamp(_minTreeWidth, _maxTreeWidth);
+                          _treeWidth = (treeWidth + details.delta.dx).clamp(
+                            _minTreeWidth,
+                            _maxTreeWidth,
+                          );
                         });
                       },
                       child: Container(
@@ -468,7 +489,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
                   ),
                   Expanded(
                     child: EditPanel(
-                      selectedItem: _selectedItem,
+                      selectedItem: selectedItem,
                       onDeleted: _onItemDeleted,
                       onCreated: _onItemCreated,
                     ),
@@ -477,7 +498,7 @@ class _ContentExplorerScreenState extends ConsumerState<ContentExplorerScreen> {
                     const VerticalDivider(thickness: 1, width: 1),
                     SizedBox(
                       width: jsonWidth,
-                      child: JsonPreviewPanel(selectedItem: _selectedItem),
+                      child: JsonPreviewPanel(selectedItem: selectedItem),
                     ),
                   ],
                 ],

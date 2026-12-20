@@ -98,31 +98,40 @@ class ValidationLives extends StateNotifier<int> {
   }
 }
 
-final validationLivesProvider =
-    StateNotifierProvider<ValidationLives, int>((ref) => ValidationLives(ref));
+final validationLivesProvider = StateNotifierProvider<ValidationLives, int>(
+  (ref) => ValidationLives(ref),
+);
 
-/// 11.3 — async provider that checks asset_image paths against the server's file system.
-///
-/// Only runs when the server is connected. Lists image directories once to build
-/// an existence index, then compares all referenced asset paths against it.
-/// Returns a list of [ValidationIssue] for missing assets (severity: warning).
-final missingAssetValidationProvider =
-    FutureProvider<List<ValidationIssue>>((ref) async {
+/// A skipped directory is not evidence that an image is present or missing.
+/// Keep coverage separate from the issue list used for save gating and scores.
+typedef AssetInspection = ({
+  List<ValidationIssue> issues,
+  List<String> uncheckedDirectories,
+});
+
+const _emptyInspection = (
+  issues: <ValidationIssue>[],
+  uncheckedDirectories: <String>[],
+);
+
+final assetInspectionProvider = FutureProvider<AssetInspection>((ref) async {
   final isConnected = ref.watch(isServerConnectedProvider);
-  if (!isConnected) return [];
+  if (!isConnected) return _emptyInspection;
 
   // Watch value-equal String signatures so text edits without asset path changes
   // never trigger HTTP directory listings.
-  final contentSig =
-      ref.watch(contentStateProvider.select(_contentAssetSignature));
-  final feedbackSig =
-      ref.watch(feedbackContentProvider.select(_feedbackAssetSignature));
+  final contentSig = ref.watch(
+    contentStateProvider.select(_contentAssetSignature),
+  );
+  final feedbackSig = ref.watch(
+    feedbackContentProvider.select(_feedbackAssetSignature),
+  );
 
   final rawLines = <String>[
     if (contentSig.isNotEmpty) ...contentSig.split('\n'),
     if (feedbackSig.isNotEmpty) ...feedbackSig.split('\n'),
   ];
-  if (rawLines.isEmpty) return [];
+  if (rawLines.isEmpty) return _emptyInspection;
 
   final references = <({String sourceFile, String jsonPath, String appPath})>[];
   final referencedPaths = <String>{};
@@ -178,17 +187,64 @@ final missingAssetValidationProvider =
       continue;
     }
     if (!existingFiles.contains(refEntry.appPath)) {
-      issues.add(ValidationIssue(
-        severity: ValidationSeverity.warning,
-        sourceFile: refEntry.sourceFile,
-        jsonPath: refEntry.jsonPath,
-        message: 'Asset not found: ${refEntry.appPath}',
-      ));
+      issues.add(
+        ValidationIssue(
+          severity: ValidationSeverity.warning,
+          sourceFile: refEntry.sourceFile,
+          jsonPath: refEntry.jsonPath,
+          message: 'Asset not found: ${refEntry.appPath}',
+        ),
+      );
     }
   }
 
-  return issues;
+  return (
+    issues: issues,
+    uncheckedDirectories: uncheckedDirectories.toList()..sort(),
+  );
 });
+
+/// Keep the list API for callers that only need warnings.
+final missingAssetValidationProvider = FutureProvider<List<ValidationIssue>>(
+  (ref) async => (await ref.watch(assetInspectionProvider.future)).issues,
+);
+
+enum AssetCheckState { pending, offline, incomplete }
+
+typedef AssetCheckNotice = ({AssetCheckState state, String message});
+
+/// Null means every referenced directory was checked.
+final assetCheckNoticeProvider = Provider<AssetCheckNotice?>((ref) {
+  if (!ref.watch(isServerConnectedProvider)) {
+    return (
+      state: AssetCheckState.offline,
+      message:
+          'Asset checks skipped — connect the asset server to verify images.',
+    );
+  }
+  final check = ref.watch(assetInspectionProvider);
+  final warnings = ref.watch(missingAssetValidationProvider);
+  if (check.isLoading || warnings.isLoading) {
+    return (state: AssetCheckState.pending, message: 'Checking assets…');
+  }
+  if (check.hasError || warnings.hasError) {
+    return (
+      state: AssetCheckState.incomplete,
+      message: 'Asset checks incomplete — retry to verify images.',
+    );
+  }
+  final folders = check.requireValue.uncheckedDirectories;
+  if (folders.isEmpty) return null;
+  return (
+    state: AssetCheckState.incomplete,
+    message: 'Asset checks incomplete — could not list ${folders.join(', ')}.',
+  );
+});
+
+void retryAssetChecks(WidgetRef ref) {
+  ref.invalidate(assetListProvider);
+  ref.invalidate(assetInspectionProvider);
+}
 
 /// The listing of [dir] for the missing-asset check.
 ///
@@ -264,8 +320,9 @@ final healthScoreProvider = Provider<double>((ref) {
 
   final errorCount =
       results.where((i) => i.severity == ValidationSeverity.error).length;
-  final warningCount =
-      results.where((i) => i.severity == ValidationSeverity.warning).length;
+  final warningCount = results
+      .where((i) => i.severity == ValidationSeverity.warning)
+      .length;
 
   if (errorCount == 0 && warningCount == 0) return 100.0;
 

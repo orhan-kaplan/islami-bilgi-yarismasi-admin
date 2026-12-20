@@ -75,6 +75,7 @@ class _TreePanelState extends ConsumerState<TreePanel> {
               suffixIcon: searchQuery.isNotEmpty
                   ? IconButton(
                       icon: const Icon(Icons.clear),
+                      tooltip: 'Clear search',
                       onPressed: () {
                         _searchController.clear();
                         ref.read(searchQueryProvider.notifier).state = '';

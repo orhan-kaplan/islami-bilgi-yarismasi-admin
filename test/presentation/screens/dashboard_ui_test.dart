@@ -80,9 +80,10 @@ void main() {
     GoRouter? router,
     // Loading banner'daki sonsuz spinner pumpAndSettle'ı bitirmiyor.
     bool settle = true,
+    bool connected = false,
   }) async {
     final overrides = <Override>[
-      isServerConnectedProvider.overrideWithValue(false),
+      isServerConnectedProvider.overrideWithValue(connected),
       // Connectivity notifier gerçek health polling'i başlatıyor; mock
       // client anında dönünce timeout timer'ı da kurulmuyor.
       assetServerClientProvider.overrideWithValue(
@@ -127,6 +128,53 @@ void main() {
           ),
         ],
       );
+
+  for (final connected in [true, false]) {
+    testWidgets(
+      'dashboard cannot claim 100% with ${connected ? "failed" : "offline"} asset checks',
+      (tester) async {
+        await pumpDashboard(tester, state: quizState(), connected: connected);
+        expect(find.text('All validation checks passing'), findsNothing);
+        expect(find.text('100%'), findsNothing);
+        expect(
+          find.textContaining(RegExp('Asset checks (incomplete|skipped)')),
+          findsWidgets,
+        );
+        if (connected) {
+          expect(find.textContaining('images/book_1'), findsOneWidget);
+        }
+        await teardownScope(tester);
+      },
+    );
+  }
+
+  testWidgets(
+    'wide dashboard distributes counts across the summary and opens Explorer',
+    (tester) async {
+      tester.view.physicalSize = const Size(1366, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const DashboardScreen()),
+          GoRoute(
+            path: '/explorer',
+            builder: (_, _) => const Scaffold(body: Text('Explorer route')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await pumpDashboard(tester, state: quizState(), router: router);
+      final first = tester.getCenter(find.text('Series'));
+      final last = tester.getCenter(find.text('Questions'));
+      expect(last.dx - first.dx, greaterThan(1366 * .55));
+      expect((last.dy - first.dy).abs(), lessThan(1));
+      await tester.tap(find.text('Open Explorer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Explorer route'), findsOneWidget);
+      await teardownScope(tester);
+    },
+  );
 
   group('health score summary', () {
     testWidgets('warning-only issues do not render an empty Critical Issues card',

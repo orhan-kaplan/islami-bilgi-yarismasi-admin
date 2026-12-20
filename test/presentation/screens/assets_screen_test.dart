@@ -319,8 +319,8 @@ void main() {
         subfolderEntries: {
           'images/book_1': [
             {
-              'name': 'level_1.webp',
-              'path': 'images/book_1/level_1.webp',
+              'name': 'missing-thumbnail-for-error-state.webp',
+              'path': 'images/book_1/missing-thumbnail-for-error-state.webp',
               'size': 2048,
               'type': 'file',
               'modified': null,

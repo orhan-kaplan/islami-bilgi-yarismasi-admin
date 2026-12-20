@@ -269,8 +269,7 @@ class CreateQuestion extends SelectedItem {
 }
 ```
 
-`_selectedItem` null olduğunda panel "Select an item to edit" gösterir; silme
-sonrası bu duruma döner.
+`explorerSelectionProvider` değeri `null` olduğunda `ExplorerOverview` görünür. Silme sonrası seçim bu duruma döner.
 
 ---
 

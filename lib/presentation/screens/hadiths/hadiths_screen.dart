@@ -28,7 +28,7 @@ class HadithsScreen extends ConsumerWidget {
     );
   }
 
-  void _showEditDialog(
+  static void showEditor(
     BuildContext context,
     WidgetRef ref,
     int index,
@@ -135,7 +135,7 @@ class HadithsScreen extends ConsumerWidget {
                         IconButton(
                           icon: const Icon(Icons.edit_outlined),
                           tooltip: 'Edit hadith',
-                          onPressed: () => _showEditDialog(
+                          onPressed: () => showEditor(
                             context,
                             ref,
                             index,

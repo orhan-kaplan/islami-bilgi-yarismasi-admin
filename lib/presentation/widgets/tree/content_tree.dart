@@ -637,7 +637,7 @@ class _ReorderableLevelTile extends StatelessWidget {
         final question = level.questions[qi];
 
         return ListTile(
-          contentPadding: const EdgeInsets.only(left: 48.0),
+          contentPadding: const EdgeInsets.only(left: 28, right: 12),
           leading: const Icon(Icons.quiz_outlined, size: 16),
           selected: _isQuestionSelected(selectedItem, contentFile, level.id, qi),
           selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
@@ -745,7 +745,7 @@ class _LevelTile extends StatelessWidget {
           }
 
           return ListTile(
-            contentPadding: const EdgeInsets.only(left: 48.0),
+            contentPadding: const EdgeInsets.only(left: 28, right: 12),
             leading: const Icon(Icons.quiz_outlined, size: 16),
             selected:
                 _isQuestionSelected(selectedItem, contentFile, level.id, qi),

@@ -29,7 +29,7 @@ lib/presentation/providers/
 ├── id_counters_sync_providers.dart ← Sunucudaki id_counters.json ile birleştirme + ID rezervasyonu
 ├── asset_list_providers.dart   ← Asset dizin listeleme (assetListProvider)
 ├── asset_providers.dart        ← Ses oynatıcı (+ asset_list_providers'ı yeniden export eder)
-├── changelog_provider.dart     ← Baseline ↔ mevcut state farkı (Değişiklikler dialogu)
+├── changelog_provider.dart     ← Baseline ↔ mevcut state farkı (Changes dialogu)
 └── duplicate_check_provider.dart ← Soru metni tekrar tespiti (form uyarı banner'ı)
 ```
 
@@ -416,11 +416,17 @@ if (restored != null) {
 
 ## Missing Asset Validation Provider
 
-### `missingAssetValidationProvider`
-- **Tip**: `FutureProvider<List<ValidationIssue>>`
+### `assetInspectionProvider`
+- **Tip**: `FutureProvider<AssetInspection>`
 - **Dosya**: `validation_providers.dart`
 - **Bağımlılık**: `isServerConnectedProvider`, `contentStateProvider` (`select`), `feedbackContentProvider` (`select`), `assetListProvider`
-- **Açıklama**: Server bağlıyken, `books.json`, `content/*.json`, `rewards.json` ve `feedback.json` (`titles[].profile_image`) içindeki tüm görsel referanslarının varlığını paralel dizin listeleme (`assetListProvider(dir)` üzerinden) ile kontrol eder. Önbellekte kalan başarısız (404 dışı) bir listeleme yeniden kullanılmaz: klasör doğrudan tekrar listelenir; bu çalıştırmada listelenemeyen klasör yalnızca bu çalıştırma için denetlenmemiş sayılır. Doğrulama ekranındaki "Re-run asset checks" `assetListProvider`'ı da invalidate eder. Yalnızca asset yolu imzalarını `select` ile izlediği için soru/hadis metni düzenlemelerinde gereksiz HTTP isteği atmaz ve eksik dosyayı referans eden **her** kaynak dosya için ayrı warning üretir.
+- **Açıklama**: Server bağlıyken, `books.json`, `content/*.json`, `rewards.json` ve `feedback.json` (`titles[].profile_image`) içindeki tüm görsel referanslarının varlığını paralel dizin listeleme (`assetListProvider(dir)` üzerinden) ile kontrol eder. Yalnızca görsel yolu imzalarını izler. Önbellekteki 404 dışı hataları doğrudan sunucudan yeniden dener. `issues` eksik görseli kullanan her kaynak dosya için bir uyarı taşır. `uncheckedDirectories` listelenemeyen klasörleri sıralı döndürür. 404 alınan klasörler eksik sayılır.
+
+### `missingAssetValidationProvider`
+`FutureProvider<List<ValidationIssue>>` yalnızca `assetInspectionProvider` sonucunun `issues` alanını aktarır.
+
+### `assetCheckNoticeProvider`
+`Provider<AssetCheckNotice?>` bağlantı ve denetim sonuçlarından `offline`, `pending` veya `incomplete` bildirimi üretir. Denetim tamamlandığında değer `null` olur. `retryAssetChecks` hem `assetListProvider` hem de `assetInspectionProvider` verisini yeniler.
 
 ### `allValidationResultsProvider`
 - **Tip**: `Provider<List<ValidationIssue>>`
@@ -437,7 +443,7 @@ if (restored != null) {
 - **Tip**: `Provider<List<ChangeEntry>>`
 - **Dosya**: `changelog_provider.dart`
 - **Bağımlılık**: `savedBaselineProvider`, `contentStateProvider`
-- **Açıklama**: Baseline ile mevcut state arasındaki farkı ekle/değiştir/sil olarak listeler. Explorer toolbar'ındaki "Değişiklikler" dialogu bunu gösterir.
+- **Açıklama**: Baseline ile mevcut state arasındaki farkı ekle/değiştir/sil olarak listeler. Explorer toolbar'ındaki "Changes" dialogu bunu gösterir.
 
 ### `duplicateCheckProvider`
 - **Tip**: `Provider.family<List<String>, DuplicateCheckParams>`
@@ -475,6 +481,9 @@ if (restored != null) {
 - **Tip**: `Provider<AutoLoadStatus>`
 - **Dosya**: `auto_load_providers.dart`
 - **Açıklama**: Auto-load durumunu (`idle`/`loading`/`loaded`/`failed`) notifier'a dokunmadan okumak için kolaylık provider'ı
+
+### `explorerSelectionProvider`
+`screens/explorer/content_explorer_screen.dart` içindeki `StateProvider<SelectedItem?>` seçimi Explorer ve Validation ekranları arasında paylaşır. `selectExplorerItem` başka bir öğeye geçmeden önce `formDraftDirtyProvider` üzerinden taslak kontrolü yapar. `null` genel bakışı açar.
 
 ### `formDraftDirtyProvider`
 - **Tip**: `StateProvider<bool>`
