@@ -98,7 +98,7 @@ class TitlePreviewDialog extends StatelessWidget {
                       const SizedBox(height: 2),
                       // Title + " Ahmet"
                       Text(
-                        '${title.title.isNotEmpty ? title.title : "(Ünvan)"} Ahmet',
+                        '${title.title.isNotEmpty ? title.title : "(Unvan)"} Ahmet',
                         style: const TextStyle(
                           fontFamily: 'Nunito',
                           fontSize: 20,
@@ -202,7 +202,7 @@ class TitlePreviewDialog extends StatelessWidget {
           const SizedBox(width: 6),
           Flexible(
             child: Text(
-              title.title.isNotEmpty ? title.title : '(Ünvan)',
+              title.title.isNotEmpty ? title.title : '(Unvan)',
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
               style: const TextStyle(

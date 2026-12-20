@@ -500,7 +500,7 @@ if (restored != null) {
 ### `feedbackContentProvider`
 - **Tip**: `StateNotifierProvider<FeedbackContentNotifier, FeedbackContentState>`
 - **Dosya**: `feedback_content_providers.dart`
-- **Açıklama**: `feedback.json` içeriğinin tek kaynağı. Kategori/alt kategori bazlı mesaj ve ünvan CRUD'u. ContentState'ten ayrıdır.
+- **Açıklama**: `feedback.json` içeriğinin tek kaynağı. Kategori/alt kategori bazlı mesaj ve unvan CRUD'u. ContentState'ten ayrıdır.
 
 ### `feedbackLoadProvider`
 - **Tip**: `StateNotifierProvider<FeedbackLoadNotifier, FeedbackLoadStatus>`

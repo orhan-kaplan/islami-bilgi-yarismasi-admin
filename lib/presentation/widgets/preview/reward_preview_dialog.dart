@@ -10,7 +10,7 @@ import '../../../core/constants/asset_server_config.dart';
 ///
 /// Displays two tab views inside a phone mockup:
 /// 1. Collection card view (unlocked state)
-/// 2. Quiz result "YENİ ÜNVAN KAZANDIN!" view
+/// 2. Quiz result "YENİ UNVAN KAZANDIN!" view
 Future<void> showRewardPreviewDialog(
   BuildContext context, {
   required RewardModel reward,
@@ -210,7 +210,7 @@ class _RewardPreviewDialogState extends State<RewardPreviewDialog> {
     );
   }
 
-  /// Tab 2: Quiz result "YENİ ÜNVAN KAZANDIN!" view
+  /// Tab 2: Quiz result "YENİ UNVAN KAZANDIN!" view
   ///
   /// Uzun başlık/açıklama sabit 693px çerçeveyi aşabilir; LayoutBuilder +
   /// ConstrainedBox(minHeight) kısa içerikte mevcut ortalanmış görünümü
@@ -248,9 +248,9 @@ class _RewardPreviewDialogState extends State<RewardPreviewDialog> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // "YENİ ÜNVAN KAZANDIN!" text
+                      // "YENİ UNVAN KAZANDIN!" text
                       const Text(
-                        'YENİ ÜNVAN KAZANDIN!',
+                        'YENİ UNVAN KAZANDIN!',
                         style: TextStyle(
                           fontFamily: 'Nunito',
                           fontSize: 11,

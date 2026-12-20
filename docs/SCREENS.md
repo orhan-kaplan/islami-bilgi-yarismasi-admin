@@ -331,7 +331,7 @@ Scaffold
     ├── Time — Subcategory accordion + mesaj kartları
     ├── Comeback — Düz mesaj listesi + FAB
     ├── Streak — Subcategory accordion + mesaj kartları
-    ├── Titles — Ünvan kartları + FAB
+    ├── Titles — Unvan kartları + FAB
     └── Learned — Subcategory accordion + mesaj kartları
 ```
 
@@ -344,10 +344,10 @@ Scaffold
 - "Test on device" butonu: Asset sunucu bağlıysa aktif, preview'ı emülatöre gönderir
 - Sunucu kontrol edilirken buton "Checking server…" gösterir; bağlı değilse uyarı banner'ı çıkar ve tooltip nedeni söyler
 
-**Mesaj / Ünvan Ekleme–İptal Davranışı:**
+**Mesaj / Unvan Ekleme–İptal Davranışı:**
 - "+" butonu → boş mesaj oluşturulur ve edit modunda açılır
 - İptal edilirse → boş mesaj listeden kaldırılır (hiçbir şey oluşmaz)
-- "Add title" de aynı şekilde: boş ünvan kartı edit modunda açılır, iptal edilirse kaldırılır
+- "Add title" de aynı şekilde: boş unvan kartı edit modunda açılır, iptal edilirse kaldırılır
 - Mevcut kayıt düzenlenip iptal edilirse → eski hali korunur (edit modunda seçilen/kaldırılan Lottie dahil)
 - Kart düzenleme açıkken liste değişip kart başka bir kayda bağlanırsa form kapanır — bayat düzenleme yanlış kaydın üzerine yazamaz
 - Sıralama sürüklemesi uzun basmayla başlar; kısa sürükleme listeyi kaydırır

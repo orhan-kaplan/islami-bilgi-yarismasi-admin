@@ -314,8 +314,8 @@ Validasyon kontrollerinde bulunan sorunları temsil eder.
 | Sınıf | Alanlar | Açıklama |
 |-------|---------|----------|
 | `FeedbackMessageModel` | `title`, `message`, `emoji`, `lottieAsset` (opsiyonel, ör. `"feedback/masallah.json"`), `shouldRepeat` | Kategori/alt kategori altında gruplu tek bir geri bildirim mesajı |
-| `PlayerTitleModel` | `title`, `icon`, `requiredBooks`, `profileImage` | Kitap sayısına göre kazanılan oyuncu ünvanı |
-| `FeedbackContentState` | mesaj/ünvan koleksiyonları | `feedback.json`'un tamamının aggregate state'i |
+| `PlayerTitleModel` | `title`, `icon`, `requiredBooks`, `profileImage` | Kitap sayısına göre kazanılan oyuncu unvanı |
+| `FeedbackContentState` | mesaj/unvan koleksiyonları | `feedback.json`'un tamamının aggregate state'i |
 
 Detaylı CRUD ve ekran davranışı için `docs/PROVIDERS.md` ("Feedback İçerik Provider'ları") ve `docs/SCREENS.md`'ye bakınız.
 
