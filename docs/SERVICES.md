@@ -312,6 +312,8 @@ Türkçe büyük/küçük harf dönüşümü yapar. `ı` ve `i` farklı harfler 
 | `Ğ` | `ğ` | Büyük → küçük |
 | Diğer | `toLowerCase()` | Standart lowercase |
 
+Arama, hem sorguda hem kayıtlarda İ, Ç/ç, Ş/ş, Ğ/ğ, Ö/ö ve Ü/ü harflerinin birleşik ve ayrık Unicode yazımlarını eşdeğer sayar. Örneğin `I` + U+0307 ile başlayan `İslam`, küçük harfe çevrilmeden önce noktalı İ olarak tanınır. Böylece `islam` ile eşleşir, `ıslam` ile eşleşmez. Diğer birleştirici işaretler korunur.
+
 ### SearchResult Yapısı
 
 ```dart

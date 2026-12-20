@@ -30,6 +30,18 @@ const questionTypes = [
 ];
 const correctOptions = ['A', 'B', 'C', 'D'];
 
+// Glados 1.1.7 uses 1 << 32 for range sampling, which breaks on JavaScript.
+// Sample these small lengths directly and keep Glados's list shrinking.
+Generator<List<T>> _boundedList<T>(int min, int max, Generator<T> item) {
+  return (random, size) {
+    final length = min + random.nextInt(max - min);
+    return ShrinkableList<T>(
+      [for (var i = 0; i < length; i++) item(random, size)],
+      min,
+    );
+  };
+}
+
 /// Extension on [Any] to provide custom generators for all content models.
 extension ContentGenerators on Any {
   /// Generates a non-empty Turkish-flavored string with special characters.
@@ -245,7 +257,7 @@ extension ContentGenerators on Any {
         combine3(
           nonNegativeInt,
           nullableTurkishString,
-          listWithLengthInRange(0, 5, questionModel),
+          _boundedList(0, 5, questionModel),
           (int unlockScore, String? assetImage,
                   List<QuestionModel> questions) =>
               (
@@ -292,11 +304,11 @@ extension ContentGenerators on Any {
 
   /// Generates a [ContentState] with all entity types populated.
   Generator<ContentState> get contentState => combine5(
-        listWithLengthInRange(1, 4, seriesModel),
-        listWithLengthInRange(1, 4, bookModel),
-        listWithLengthInRange(1, 5, levelModel),
-        listWithLengthInRange(0, 3, rewardModel),
-        listWithLengthInRange(0, 5, hadithModel),
+        _boundedList(1, 4, seriesModel),
+        _boundedList(1, 4, bookModel),
+        _boundedList(1, 5, levelModel),
+        _boundedList(0, 3, rewardModel),
+        _boundedList(0, 5, hadithModel),
         (List<SeriesModel> series, List<BookModel> books,
             List<LevelModel> levels, List<RewardModel> rewards,
             List<HadithModel> hadiths) {

@@ -37,6 +37,37 @@ const _state = ContentState(
 );
 
 void main() {
+  test('Turkish Unicode pairs match in both query and book title', () {
+    const composed = 'İslam Çç Şş Ğğ Öö Üü';
+    const decomposed = 'I\u0307slam C\u0327c\u0327 S\u0327s\u0327 '
+        'G\u0306g\u0306 O\u0308o\u0308 U\u0308u\u0308';
+    final state = _state.copyWith(
+      books: [
+        _state.books.single.copyWith(title: composed),
+        _state.books.single.copyWith(
+          id: 2,
+          title: decomposed,
+          contentFile: 'book_2.json',
+        ),
+      ],
+      contentFiles: {..._state.contentFiles, 'book_2.json': []},
+    );
+
+    for (final query in [composed, decomposed, 'islam çç şş ğğ öö üü']) {
+      final result = SearchEngine.filter(state, '  $query  ');
+      expect(result.matchingBookIds, {1, 2});
+      expect(result.visibleSeriesIds, {1});
+    }
+    expect(SearchEngine.filter(state, 'Islam').matchingBookIds, isEmpty);
+  });
+
+  test('preserves unrelated combining marks and dotless I', () {
+    expect(
+      SearchEngine.normalize('Iıİi I\u0307 i\u0307 A\u0308 C\u0301 S\u0327\u0301'),
+      'ııii i i\u0307 a\u0308 c\u0301 ş\u0301',
+    );
+  });
+
   group('SearchEngine.filter trims the query', () {
     test('surrounding whitespace does not hide a matching book', () {
       final trimmed = SearchEngine.filter(_state, 'Mekke');

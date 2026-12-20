@@ -32,18 +32,8 @@ class SearchResult {
 }
 
 /// Pure-function service for Turkish-normalized text search across content.
-///
-/// Provides case-insensitive matching that handles Turkish-specific characters
-/// (ı, İ, ö, Ö, ü, Ü, ş, Ş, ç, Ç, ğ, Ğ) by normalizing them to their
-/// Latin equivalents before comparison.
 class SearchEngine {
-  /// Normalizes a string for Turkish-insensitive comparison.
-  ///
-  /// Performs Turkish-aware case-insensitive lowercasing:
-  /// İ→i, I→ı, Ö→ö, Ü→ü, Ş→ş, Ç→ç, Ğ→ğ
-  /// All other characters are lowercased using standard rules.
-  /// Note: ı and i are kept as distinct characters (they are different
-  /// letters in Turkish).
+  /// Folds Turkish case and decomposed letters while keeping i and ı distinct.
   static String normalize(String input) {
     final cached = _normalized[input];
     if (cached != null) return cached;
@@ -64,6 +54,23 @@ class SearchEngine {
     final buffer = StringBuffer();
     for (int i = 0; i < input.length; i++) {
       final char = input[i];
+      // Compose before lowercasing so I + dot above stays dotted.
+      if (i + 1 < input.length) {
+        final composed = switch ((char, input[i + 1])) {
+          ('I', '\u0307') => 'i',
+          ('C' || 'c', '\u0327') => 'ç',
+          ('S' || 's', '\u0327') => 'ş',
+          ('G' || 'g', '\u0306') => 'ğ',
+          ('O' || 'o', '\u0308') => 'ö',
+          ('U' || 'u', '\u0308') => 'ü',
+          _ => null,
+        };
+        if (composed != null) {
+          buffer.write(composed);
+          i++;
+          continue;
+        }
+      }
       switch (char) {
         case 'İ':
           buffer.write('i');
