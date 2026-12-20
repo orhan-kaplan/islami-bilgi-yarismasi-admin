@@ -64,10 +64,19 @@ void main() {
     hadiths: [],
   );
 
+  final counterWrites = <http.Request>[];
+
   ProviderContainer makeContainer(List<String> puts) {
+    counterWrites.clear();
     final container = ProviderContainer(overrides: [
       assetServerClientProvider.overrideWithValue(AssetServerClient(
         client: MockClient((r) async {
+          if (r.url.path == '/api/files/data/id_counters.json') {
+            if (r.method == 'GET') {
+              return http.Response('{}', 200, headers: {'etag': '"v1"'});
+            }
+            counterWrites.add(r);
+          }
           if (r.method == 'PUT') puts.add(r.url.path);
           return http.Response('{"success":true}', 200);
         }),
@@ -120,6 +129,8 @@ void main() {
     await settle(tester);
 
     expect(puts, contains('/api/files/data/series.json'));
+    expect(puts, contains('/api/files/data/id_counters.json'));
+    expect(counterWrites.single.headers['if-match'], '"v1"');
     expect(container.read(savedBaselineProvider), isNotNull,
         reason: 'a baseline must exist once the import has been written');
     expect(container.read(hasUnsavedWorkProvider), isFalse,

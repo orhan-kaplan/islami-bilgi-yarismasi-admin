@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/feedback_models.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
+import 'file_versions_provider.dart';
+import 'reconnect_gate_provider.dart';
 import 'save_failure_providers.dart';
 import 'feedback_content_providers.dart';
 
@@ -53,6 +55,7 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
   }
 
   final Ref _ref;
+  Timer? _resetStatus;
   Timer? _debounceTimer;
   bool _hasPendingChange = false;
   int _changeVersion = 0;
@@ -65,37 +68,47 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
 
   static const Duration _debounceDuration = Duration(seconds: 2);
 
-  /// Initializes the controller by waiting for feedback load to complete,
-  /// then starts listening to feedback content state changes.
-  void _init() {
-    if (_isReady(_ref.read(feedbackLoadProvider))) {
-      _startListening();
-      return;
-    }
+  bool get _canWrite =>
+      _ref.read(isServerConnectedProvider) &&
+      _ref.read(reconnectGateProvider) == ReconnectGate.open &&
+      _ref.read(feedbackWritableProvider);
 
-    // Wait for feedback load to complete
-    _ref.listen<FeedbackLoadStatus>(feedbackLoadProvider, (previous, next) {
-      if (_isReady(next) && !_isReady(previous)) {
-        _startListening();
+  void _init() {
+    _ref.listen(reconnectGateProvider, (previous, next) {
+      if (previous == ReconnectGate.reloading && next == ReconnectGate.open &&
+          hasPendingChange) {
+        _scheduleSave();
       }
+    });
+    if (_ref.read(feedbackWritableProvider)) _startListening();
+    _ref.listen<FeedbackLoadStatus>(feedbackLoadProvider, (previous, next) {
+      if (next != FeedbackLoadStatus.loaded &&
+          next != FeedbackLoadStatus.empty) {
+        return;
+      }
+      if (_listening && previous == FeedbackLoadStatus.loading) {
+        // A successful reload replaces the draft and cancels its old timer.
+        _debounceTimer?.cancel();
+        _debounceTimer = null;
+        _savedVersion = ++_changeVersion;
+        _hasPendingChange = false;
+        clearSaveFailure(_ref, 'data/feedback.json');
+        state = FeedbackSaveStatus.idle;
+      }
+      _startListening();
     });
   }
 
-  /// Sunucudan okuma bittiğinde auto-save dinlemeye başlayabilir.
-  ///
-  /// [FeedbackLoadStatus.empty] de hazır sayılır: `feedback.json` sunucuda
-  /// yokken kullanıcının oluşturduğu ilk veri aksi halde hiç kaydedilmiyordu.
-  bool _isReady(FeedbackLoadStatus? status) =>
-      status == FeedbackLoadStatus.loaded || status == FeedbackLoadStatus.empty;
-
-  /// Starts listening to feedback content state changes.
   void _startListening() {
     // A reload leaves and re-enters the ready state; subscribe only once.
     if (_listening) return;
     _listening = true;
     _ref.listen<FeedbackContentState>(feedbackContentProvider,
         (previous, next) {
-      if (previous == null) return;
+      if (previous == null ||
+          _ref.read(feedbackLoadProvider) == FeedbackLoadStatus.loading) {
+        return;
+      }
       _onContentChanged();
     });
   }
@@ -108,7 +121,10 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
   void _onContentChanged() {
     _changeVersion++;
     _hasPendingChange = true;
-    // Cancel existing timer and start a new one
+    _scheduleSave();
+  }
+
+  void _scheduleSave() {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounceDuration, () {
       _runSerializedSave(flushImmediate: false);
@@ -138,7 +154,9 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
 
       final shouldForce = force;
       force = false;
-      final saveFuture = _saveOnce(force: shouldForce);
+      final saveFuture = _ref
+          .read(fileVersionsProvider)
+          .track(_saveOnce(force: shouldForce));
       _inFlightSave = saveFuture;
       final shouldContinue = await saveFuture;
       if (identical(_inFlightSave, saveFuture)) {
@@ -153,8 +171,7 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
   /// and should be saved immediately.
   Future<bool> _saveOnce({bool force = false}) async {
     if (!mounted) return false;
-    if (!_ref.read(feedbackWritableProvider)) return false;
-    if (!_ref.read(isServerConnectedProvider)) return false;
+    if (!_canWrite) return false;
     if (!force && !hasPendingChange) return false;
 
     final targetVersion = _changeVersion;
@@ -162,7 +179,7 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
 
     // Validate before saving — block save if validation fails
     final errors = await validateFeedbackData(contentState);
-    if (!mounted) return false;
+    if (!mounted || !_canWrite) return false;
     if (errors.isNotEmpty) {
       if (_changeVersion != targetVersion) {
         // A newer edit arrived during async validation; evaluate it next.
@@ -181,7 +198,9 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
           const JsonEncoder.withIndent('  ').convert(contentState.toJson());
       final bytes = Uint8List.fromList(utf8.encode(jsonString));
 
-      await client.putFile('data/feedback.json', bytes);
+      await _ref
+          .read(fileVersionsProvider)
+          .write(client, 'data/feedback.json', bytes);
       clearSaveFailure(_ref, 'data/feedback.json');
 
       _savedVersion = targetVersion;
@@ -195,7 +214,8 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
 
       if (mounted) {
         state = FeedbackSaveStatus.saved;
-        Future.delayed(const Duration(seconds: 2), () {
+        _resetStatus?.cancel();
+        _resetStatus = Timer(const Duration(seconds: 2), () {
           if (mounted && state == FeedbackSaveStatus.saved && !hasPendingChange) {
             state = FeedbackSaveStatus.idle;
           }
@@ -229,8 +249,14 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
     _debounceTimer = null;
 
     if (!force && !hasPendingChange) return true;
-    if (!_ref.read(feedbackWritableProvider)) return true;
-    if (!_ref.read(isServerConnectedProvider)) return false;
+    if (!_ref.read(feedbackWritableProvider)) {
+      if (!hasPendingChange) return true;
+      state = FeedbackSaveStatus.error;
+      recordSaveFailure(_ref, 'data/feedback.json',
+          'Reload failed. Your local edits are still pending.');
+      return false;
+    }
+    if (!_canWrite) return false;
 
     await _runSerializedSave(flushImmediate: true, force: force);
     return mounted && state != FeedbackSaveStatus.error && !hasPendingChange;
@@ -238,6 +264,7 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
 
   @override
   void dispose() {
+    _resetStatus?.cancel();
     _debounceTimer?.cancel();
     _debounceTimer = null;
     _hasPendingChange = false;

@@ -16,10 +16,12 @@ import 'connectivity_providers.dart';
 import 'content_providers.dart';
 import 'feedback_auto_save_providers.dart';
 import 'feedback_content_providers.dart';
+import 'file_versions_provider.dart';
 import 'game_config_auto_save_providers.dart';
 import 'game_config_providers.dart';
 import 'history_providers.dart';
 import 'id_counters_sync_providers.dart';
+import 'reconnect_gate_provider.dart';
 import 'save_failure_providers.dart';
 import 'validation_providers.dart';
 
@@ -67,6 +69,7 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
   }
 
   final Ref _ref;
+  Timer? _resetStatus;
   final Map<String, Timer> _debounceTimers = {};
   final Set<String> _pendingFiles = {};
 
@@ -76,16 +79,26 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
   /// "saved" may only be shown while this set is empty.
   final Set<String> _blockedFiles = {};
 
-  /// Blocked files whose last write failed permanently (403/409/415).
+  /// Blocked files whose last write failed permanently (403/409/412/415).
   final Set<String> _rejectedFiles = {};
 
   /// The write currently running per path.
   final Map<String, Future<bool>> _inFlight = {};
 
-  /// True while the baseline's books slice is the empty placeholder from
-  /// [queueAllFiles] rather than what the server holds; cleared by the first
-  /// successful books.json write.
-  bool _booksBaselineIsPlaceholder = false;
+  // The UI's saved baseline can also move on an offline ZIP download.
+  // Only successful GETs and writes prove what the server actually holds.
+  ContentState? _serverState;
+  // A partial ZIP upload can confirm levels without confirming any catalog.
+  bool _catalogKnown = false;
+
+  static const _catalog = 'data/books.json';
+  final _uploading = <String>{};
+  bool _waitingForContent = false;
+
+  bool get _canWrite =>
+      _ref.read(isServerConnectedProvider) &&
+      _ref.read(reconnectGateProvider) == ReconnectGate.open &&
+      _ref.read(autoLoadProvider) != AutoLoadStatus.loading;
 
   bool _listening = false;
   final JsonSerializer _serializer = JsonSerializer();
@@ -99,17 +112,38 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     // only on the first counters write.
     _ref.read(serverIdCountersSyncProvider);
 
-    // If auto-load is already complete, start listening immediately
-    final autoLoadComplete = _ref.read(autoLoadCompleteProvider);
-    if (autoLoadComplete) {
-      _startListening();
-      return;
-    }
-
-    // Otherwise, wait for auto-load to complete. A reload leaves and
-    // re-enters "loaded"; [_startListening] only subscribes the first time.
-    _ref.listen<bool>(autoLoadCompleteProvider, (previous, next) {
-      if (next == true && previous != true) {
+    _ref.listen(reconnectGateProvider, (previous, next) {
+      if (previous == ReconnectGate.reloading && next == ReconnectGate.open) {
+        for (final path in _pendingFiles.toList()) {
+          if (!_rejectedFiles.contains(path)) _scheduleDebouncedSave(path);
+        }
+      }
+    });
+    if (_ref.read(autoLoadCompleteProvider)) _startListening();
+    _ref.listen<AutoLoadStatus>(autoLoadProvider, (previous, next) {
+      if (next != AutoLoadStatus.loaded) return;
+      if (_listening && previous == AutoLoadStatus.loading) {
+        // Only a successful reload supersedes pending work. A failed
+        // reload leaves the local queue and its version preconditions intact.
+        for (final timer in _debounceTimers.values) {
+          timer.cancel();
+        }
+        _debounceTimers.clear();
+        for (final path in _blockedFiles) {
+          clearSaveFailure(_ref, path);
+        }
+        _pendingFiles.clear();
+        _blockedFiles.clear();
+        _rejectedFiles.clear();
+        _serverState = _ref.read(savedBaselineProvider);
+        _catalogKnown = _serverState != null;
+        _waitingForContent = false;
+        state = SaveStatus.idle;
+        final baseline = _ref.read(savedBaselineProvider);
+        if (baseline != null) {
+          _onContentChanged(baseline, _ref.read(contentStateProvider));
+        }
+      } else {
         _startListening();
       }
     });
@@ -119,6 +153,11 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
   void _startListening() {
     if (_listening) return;
     _listening = true;
+    if (_ref.read(autoLoadProvider.notifier).loadedFromServer) {
+      _catalogKnown = true;
+      _serverState = _ref.read(savedBaselineProvider) ??
+          _ref.read(contentStateProvider);
+    }
 
     _ref.listen<ContentState>(contentStateProvider, (previous, next) {
       if (previous == null) return;
@@ -188,10 +227,18 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     _debounceTimers.remove(apiPath);
 
     // Double-check connectivity before saving
-    if (!_ref.read(isServerConnectedProvider)) return;
+    if (!_canWrite) return;
 
     if (mounted) state = SaveStatus.saving;
-    await _saveOne(apiPath);
+    final saved = await _saveOne(apiPath);
+    if (mounted &&
+        saved &&
+        _waitingForContent &&
+        apiPath.startsWith('data/content/') &&
+        !_debounceTimers.containsKey(_catalog) &&
+        _catalogReady(_ref.read(contentStateProvider))) {
+      await _saveOne(_catalog);
+    }
     _publishStatus();
   }
 
@@ -207,6 +254,11 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     }
     if (!mounted) return false;
 
+    if (!_canWrite) {
+      _pendingFiles.add(apiPath);
+      return false;
+    }
+
     // Validation gate: ERROR-level issues keep the file pending.
     if (!_isWriteAllowed(apiPath, _ref.read(validationResultsProvider))) {
       _pendingFiles.add(apiPath);
@@ -215,16 +267,65 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     }
     _pendingFiles.remove(apiPath);
 
-    final write = _write(apiPath);
+    final upload = apiPath.startsWith('data/content/') &&
+        !_isRemovedContentFile(apiPath, _ref.read(contentStateProvider));
+    if (upload) _uploading.add(apiPath);
+    final write = _ref.read(fileVersionsProvider).track(_write(apiPath));
     _inFlight[apiPath] = write;
     try {
       return await write;
     } finally {
+      if (upload) _uploading.remove(apiPath);
       if (identical(_inFlight[apiPath], write)) _inFlight.remove(apiPath);
     }
   }
 
+  /// Existing references are independent of edits to their levels. For a
+  /// new reference, require the exact validated slice to have reached disk.
+  Iterable<String> _newReferences(ContentState current) {
+    final existing = _serverState?.books
+        .map((book) => (book.id, book.contentFile))
+        .toSet();
+    return current.books
+        .where((book) => existing?.contains((book.id, book.contentFile)) != true)
+        .map((book) => book.contentFile);
+  }
+
+  bool _catalogReady(ContentState current) {
+    for (final name in _newReferences(current)) {
+      final path = 'data/content/$name';
+      if (!current.contentFiles.containsKey(name) ||
+          _serverState?.contentFiles[name] != current.contentFiles[name] ||
+          _pendingFiles.contains(path) ||
+          _blockedFiles.contains(path) ||
+          !_isWriteAllowed(path, _ref.read(validationResultsProvider))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   Future<bool> _write(String apiPath) async {
+    if (apiPath == _catalog) {
+      // Only uploads can be prerequisites. Deletes already wait on the
+      // catalog and must never be awaited here.
+      final uploads = [
+        for (final name in _newReferences(_ref.read(contentStateProvider)))
+          if (_uploading.contains('data/content/$name'))
+            _inFlight['data/content/$name']!,
+      ];
+      if (uploads.isNotEmpty) await Future.wait(uploads);
+      if (!mounted) return false;
+      _waitingForContent = !_catalogReady(_ref.read(contentStateProvider));
+      if (_waitingForContent ||
+          !_canWrite ||
+          !_isWriteAllowed(apiPath, _ref.read(validationResultsProvider))) {
+        _pendingFiles.add(apiPath);
+        _blockedFiles.add(apiPath);
+        return false;
+      }
+    }
+
     if (_isRemovedContentFile(apiPath, _ref.read(contentStateProvider)) &&
         !await _removalRecordedInBooks(apiPath)) {
       // The server's books.json still lists the file: deleting it now would
@@ -233,6 +334,11 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
       if (!mounted) return false;
       _pendingFiles.add(apiPath);
       _blockedFiles.add(apiPath);
+      return false;
+    }
+    if (!mounted) return false;
+    if (!_canWrite) {
+      _pendingFiles.add(apiPath);
       return false;
     }
     final contentState = _ref.read(contentStateProvider);
@@ -250,7 +356,6 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
         _mergeSavedFileIntoBaseline(apiPath, contentState);
       }
       if (!mounted) return true;
-      if (apiPath == 'data/books.json') _booksBaselineIsPlaceholder = false;
       _blockedFiles.remove(apiPath);
       _rejectedFiles.remove(apiPath);
       clearSaveFailure(_ref, apiPath);
@@ -278,17 +383,9 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
   Future<bool> _removalRecordedInBooks(String apiPath) async {
     const booksPath = 'data/books.json';
     final key = apiPath.substring('data/content/'.length);
-    // `null`: unknown, so only a successful books.json write counts. That is
-    // the case without a baseline and with the empty placeholder baseline of
-    // [queueAllFiles], whose (empty) books slice says nothing about the
-    // server's books.json.
-    bool? listedOnServer() {
-      if (_booksBaselineIsPlaceholder) return null;
-      return _ref
-          .read(savedBaselineProvider)
-          ?.books
-          .any((b) => b.contentFile == key);
-    }
+    bool? listedOnServer() => _catalogKnown
+        ? _serverState?.books.any((b) => b.contentFile == key)
+        : null;
 
     final running = _inFlight[booksPath];
     if (running != null) {
@@ -324,7 +421,8 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     }
     state = SaveStatus.saved;
     // Reset to idle after a brief delay
-    Future.delayed(const Duration(seconds: 2), () {
+    _resetStatus?.cancel();
+    _resetStatus = Timer(const Duration(seconds: 2), () {
       if (mounted && state == SaveStatus.saved) {
         state = SaveStatus.idle;
       }
@@ -344,16 +442,16 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
   ) async {
     final bytes = _serializeForPath(apiPath, contentState);
     if (bytes != null) {
-      await client.putFile(apiPath, bytes);
+      await _ref.read(fileVersionsProvider).write(client, apiPath, bytes);
       return true;
     }
 
     if (_isRemovedContentFile(apiPath, contentState)) {
-      try {
-        await client.deleteFile(apiPath);
-      } on AssetServerException catch (e) {
-        // Already absent on the server — that is the state we wanted.
-        if (e.statusCode != 404) rethrow;
+      final key = apiPath.substring('data/content/'.length);
+      // A discarded ZIP-only draft gives no authority to remove a file
+      // with the same name on a server this tab never read.
+      if (_serverState?.contentFiles.containsKey(key) == true) {
+        await _ref.read(fileVersionsProvider).delete(client, apiPath);
       }
       return true;
     }
@@ -375,6 +473,10 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
   /// completed). Does not replace the entire baseline with [savedState],
   /// which would hide unsaved changes in other files.
   void _mergeSavedFileIntoBaseline(String apiPath, ContentState savedState) {
+    if (apiPath == _catalog) _catalogKnown = true;
+    _serverState = mergeSavedFileIntoBaseline(
+      _serverState ?? ContentState.empty(), savedState, apiPath,
+    );
     final baseline = _ref.read(savedBaselineProvider);
     if (baseline == null) return;
     _ref.read(savedBaselineProvider.notifier).state =
@@ -429,7 +531,6 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     final current = _ref.read(contentStateProvider);
     if (_ref.read(savedBaselineProvider) == null) {
       _ref.read(savedBaselineProvider.notifier).state = ContentState.empty();
-      _booksBaselineIsPlaceholder = true;
     }
     final paths = getChangedFiles(ContentState.empty(), current);
     _pendingFiles.addAll(paths);
@@ -458,6 +559,15 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     }
     _debounceTimers.clear();
 
+    // A previous catalog save may be waiting on an older snapshot of the
+    // same upload. Count the newer publication in this flush instead.
+    if (_inFlight.containsKey(_catalog) &&
+        _newReferences(_ref.read(contentStateProvider)).any(
+          (name) => _pendingFiles.contains('data/content/$name'),
+        )) {
+      _pendingFiles.add(_catalog);
+    }
+
     // Writes already running (a debounced save, an earlier flush) are part
     // of "everything is on the server": their outcome counts too.
     final running = {
@@ -474,10 +584,9 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
 
     // Without a connection the queue stays as it is; clearing it here would
     // leave nothing to save once the connection is back.
-    if (!_ref.read(isServerConnectedProvider)) return false;
+    if (!_canWrite) return false;
 
     final filesToSave = Set<String>.from(_pendingFiles);
-    _pendingFiles.clear();
     _rejectedFiles.removeAll(filesToSave);
 
     // Filter out files that have ERROR-level validation issues
@@ -487,8 +596,7 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
         if (!_isWriteAllowed(apiPath, validationIssues)) apiPath,
     };
 
-    // Keep blocked files in pending for later retry
-    _pendingFiles.addAll(blockedFiles);
+    // Blocked files remain pending until the next attempt.
     _blockedFiles.addAll(blockedFiles);
     final allowedFiles = filesToSave.difference(blockedFiles);
 
@@ -504,12 +612,41 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
       state = SaveStatus.saving;
     }
 
-    // One rejected file must not cancel the rest of the batch.
-    final results = await Future.wait([
-      ...allowedFiles.map(_saveOne),
-      for (final entry in running.entries)
-        if (!allowedFiles.contains(entry.key)) entry.value,
-    ]);
+    // Finish this batch's uploads (including any serialized behind older
+    // writes) before publishing the latest catalog. Keep deferred paths
+    // pending so a concurrent flush can see the same dependencies.
+    final current = _ref.read(contentStateProvider);
+    final removals = {
+      for (final path in allowedFiles)
+        if (_isRemovedContentFile(path, current)) path,
+    };
+    final uploads = {
+      for (final path in allowedFiles)
+        if (path.startsWith('data/content/') && !removals.contains(path)) path,
+    };
+    final otherWrites = [
+      for (final path in allowedFiles)
+        if (path != _catalog &&
+            !removals.contains(path) &&
+            !uploads.contains(path))
+          _saveOne(path),
+      ...running.values,
+    ];
+    final results = (await Future.wait(uploads.map(_saveOne))).toList();
+    if (allowedFiles.contains(_catalog)) {
+      // Another flush may have taken responsibility for publishing while
+      // this one waited for the content. Both must observe its outcome.
+      if (_pendingFiles.contains(_catalog)) {
+        results.add(await _saveOne(_catalog));
+      } else {
+        final publication = _inFlight[_catalog];
+        if (publication != null) results.add(await publication);
+      }
+    }
+    results.addAll(await Future.wait([
+      ...otherWrites,
+      ...removals.map(_saveOne),
+    ]));
 
     _publishStatus();
     return blockedFiles.isEmpty && results.every((ok) => ok);
@@ -517,6 +654,7 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
 
   @override
   void dispose() {
+    _resetStatus?.cancel();
     for (final timer in _debounceTimers.values) {
       timer.cancel();
     }

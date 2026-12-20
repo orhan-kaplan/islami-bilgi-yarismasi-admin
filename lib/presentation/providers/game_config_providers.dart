@@ -6,6 +6,7 @@ import '../../data/models/game_config_models.dart';
 import '../../data/services/asset_server_client.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
+import 'file_versions_provider.dart';
 
 class GameConfigNotifier extends StateNotifier<GameConfigState> {
   GameConfigNotifier([GameConfigState? initialState])
@@ -15,16 +16,21 @@ class GameConfigNotifier extends StateNotifier<GameConfigState> {
     state = newState;
   }
 
-  Future<void> loadFromServer(AssetServerClient client) async {
+  Future<void> loadFromServer(
+    AssetServerClient client, {
+    FileVersions? versions,
+  }) async {
     try {
-      final jsonString = await client.getFileAsString('data/game_config.json');
-      final jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
+      final file = await client.getFileWithEtag('data/game_config.json');
+      final jsonMap = jsonDecode(file.body) as Map<String, dynamic>;
       final loadedState = GameConfigState.fromJson(jsonMap);
       if (mounted) {
+        versions?.loaded('data/game_config.json', file.etag);
         state = loadedState;
       }
     } on AssetServerException catch (e) {
       if (e.statusCode == 404) {
+        if (mounted) versions?.missing('data/game_config.json');
         if (mounted) {
           state = GameConfigState.defaults;
         }
@@ -89,10 +95,15 @@ class GameConfigLoadNotifier extends StateNotifier<GameConfigLoadStatus> {
     state = GameConfigLoadStatus.loading;
 
     try {
+      if (force) await _ref.read(fileVersionsProvider).drain();
+      if (!mounted) return;
       final client = _ref.read(assetServerClientProvider);
       final notifier = _ref.read(gameConfigProvider.notifier);
 
-      await notifier.loadFromServer(client);
+      await notifier.loadFromServer(
+        client,
+        versions: _ref.read(fileVersionsProvider),
+      );
 
       _hasLoadedOnce = true;
 

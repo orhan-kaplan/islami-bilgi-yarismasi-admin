@@ -7,6 +7,7 @@ import '../../data/services/asset_server_client.dart';
 import '../../data/services/feedback_validator.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
+import 'file_versions_provider.dart';
 
 /// StateNotifier managing all feedback content state with CRUD operations
 /// for messages and titles, deletion guards, and sorted title maintenance.
@@ -32,16 +33,21 @@ class FeedbackContentNotifier extends StateNotifier<FeedbackContentState> {
   /// On success, replaces the current state with the parsed content.
   /// On file-not-found (404), sets state to [FeedbackContentState.empty()].
   /// Throws on other errors (network, parse) so callers can handle them.
-  Future<void> loadFromServer(AssetServerClient client) async {
+  Future<void> loadFromServer(
+    AssetServerClient client, {
+    FileVersions? versions,
+  }) async {
     try {
-      final jsonString = await client.getFileAsString('data/feedback.json');
-      final jsonMap = jsonDecode(jsonString) as Map<String, dynamic>;
+      final file = await client.getFileWithEtag('data/feedback.json');
+      final jsonMap = jsonDecode(file.body) as Map<String, dynamic>;
       final loadedState = FeedbackContentState.fromJson(jsonMap);
       if (mounted) {
+        versions?.loaded('data/feedback.json', file.etag);
         state = loadedState;
       }
     } on AssetServerException catch (e) {
       if (e.statusCode == 404) {
+        if (mounted) versions?.missing('data/feedback.json');
         // File not found — set empty state so UI can show "create initial data" option
         if (mounted) {
           state = FeedbackContentState.empty();
@@ -443,10 +449,15 @@ class FeedbackLoadNotifier extends StateNotifier<FeedbackLoadStatus> {
     state = FeedbackLoadStatus.loading;
 
     try {
+      if (force) await _ref.read(fileVersionsProvider).drain();
+      if (!mounted) return;
       final client = _ref.read(assetServerClientProvider);
       final notifier = _ref.read(feedbackContentProvider.notifier);
 
-      await notifier.loadFromServer(client);
+      await notifier.loadFromServer(
+        client,
+        versions: _ref.read(fileVersionsProvider),
+      );
 
       _hasLoadedOnce = true;
 

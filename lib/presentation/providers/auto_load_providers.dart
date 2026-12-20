@@ -7,7 +7,9 @@ import '../../data/services/json_parser.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
 import 'content_providers.dart';
+import 'file_versions_provider.dart';
 import 'history_providers.dart';
+import 'id_counters_sync_providers.dart';
 
 // =============================================================================
 // Auto-Load Status
@@ -135,6 +137,8 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
     var serverReachable = false;
 
     try {
+      if (force) await _ref.read(fileVersionsProvider).drain();
+      if (!mounted) return;
       final client = _ref.read(assetServerClientProvider);
       final parser = JsonParser();
 
@@ -154,11 +158,18 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
         }
       }
 
+      final versions = <String, String?>{};
+      Future<String> readDocument(String path) async {
+        final file = await client.getFileWithEtag(path);
+        versions[path] = file.etag;
+        return file.body;
+      }
+
       final coreResults = await Future.wait<Object>([
-        client.getFileAsString('data/series.json'),
-        client.getFileAsString('data/books.json'),
-        client.getFileAsString('data/rewards.json'),
-        client.getFileAsString('data/hadiths.json'),
+        readDocument('data/series.json'),
+        readDocument('data/books.json'),
+        readDocument('data/rewards.json'),
+        readDocument('data/hadiths.json'),
         loadIdCounters(),
         client.listDirectory('data/content'),
       ]);
@@ -177,7 +188,7 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
       final parsedEntries = await Future.wait(
         jsonEntries.map((entry) async {
           final contentJson =
-              await client.getFileAsString('data/content/${entry.name}');
+              await readDocument('data/content/${entry.name}');
           return MapEntry(entry.name, parser.parseContentFile(contentJson));
         }),
       );
@@ -195,8 +206,19 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
         idCounters: idCounters,
       );
 
-      // 6. Populate ContentState
-      _ref.read(contentStateProvider.notifier).importContent(loadedState);
+      // Reserve the entire legacy range before publishing any questions.
+      // Keep the unnumbered files as the baseline for the first auto-save.
+      final content = _ref.read(contentStateProvider.notifier);
+      final missing = ContentNotifier.missingQuestionIdCount(loadedState);
+      int? first;
+      if (missing > 0) {
+        content.mergeIdCounters(idCounters.atLeast(loadedState.usedIds));
+        first = await _ref.read(serverIdCountersSyncProvider)
+            .reserveIds(IdKind.question, count: missing);
+      }
+      if (!mounted) return;
+      _ref.read(fileVersionsProvider).replaceCatalog(versions);
+      content.importContent(loadedState, firstNewQuestionId: first);
 
       // 7. Set saved baseline
       _ref.read(savedBaselineProvider.notifier).state = loadedState;

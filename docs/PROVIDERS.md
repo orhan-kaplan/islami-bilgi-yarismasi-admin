@@ -25,6 +25,8 @@ lib/presentation/providers/
 ├── game_config_providers.dart
 ├── game_config_auto_save_providers.dart
 ├── auto_save_providers.dart    ← Debounced auto-save controller
+├── file_versions_provider.dart ← Dosya sürümleri ve süren yazmalar
+├── reconnect_gate_provider.dart ← Üç kayıt kanalının yeniden bağlantı kararı
 ├── save_failure_providers.dart ← Dosya başına son kayıt hatası (durum + mesaj)
 ├── id_counters_sync_providers.dart ← Sunucudaki id_counters.json ile birleştirme + ID rezervasyonu
 ├── asset_list_providers.dart   ← Asset dizin listeleme (assetListProvider)
@@ -266,7 +268,7 @@ final books = ref.watch(booksForSeriesProvider(seriesId));
 ### `savedBaselineProvider`
 - **Tip**: `StateProvider<ContentState?>`
 - **Dosya**: `history_providers.dart`
-- **Açıklama**: Son import/export edilen state, plus auto-save ile kaydedilmiş dosya dilimleri. Dirty karşılaştırması için kullanılır. Auto-save tüm state'i değil, kaydedilen dosyanın dilimini `mergeSavedFileIntoBaseline` ile işler.
+- **Açıklama**: Sunucudan yüklenen ham içeriği veya çevrimdışı import/export sonucunu dirty karşılaştırmasında kullanır. Kitap yayını için sunucunun doğruladığı içerik ayrıca izlenir. Auto-save tüm state'i değil, kaydedilen dosyanın dilimini `mergeSavedFileIntoBaseline` ile işler.
 
 ### `isDirtyProvider`
 - **Tip**: `Provider<bool>`
@@ -351,8 +353,8 @@ if (restored != null) {
 ### `autoLoadProvider`
 - **Tip**: `StateNotifierProvider<AutoLoadNotifier, AutoLoadStatus>`
 - **Dosya**: `auto_load_providers.dart`
-- **Bağımlılık**: `serverConnectivityProvider`, `assetServerClientProvider`, `contentStateProvider`, `savedBaselineProvider`, `historyProvider`
-- **Açıklama**: Server bağlantısı kurulduğunda tüm JSON verilerini otomatik yükler. Status: `idle` → `loading` → `loaded` / `failed`
+- **Bağımlılık**: `serverConnectivityProvider`, `assetServerClientProvider`, `contentStateProvider`, `savedBaselineProvider`, `historyProvider`, `fileVersionsProvider`, `serverIdCountersSyncProvider`
+- **Açıklama**: İlk bağlantıda yerel oturum yoksa içeriği yükler (`idle` → `loading` → `loaded` / `failed`). Eksik soru ID’leri için önce sayaçları kullanılan ID’lerle birleştirir ve `reserveIds(IdKind.question, count: missing)` ile tek aralık ayırır. Rezervasyon başarısızsa yeni içerik ve sürümler uygulanmaz. Başarıda `importContent` bu aralığı kullanır. Ham içerik baseline olarak kalır, böylece numaralanan dosyalar kayda girer.
 
 ### `autoLoadCompleteProvider`
 - **Tip**: `Provider<bool>`
@@ -369,23 +371,37 @@ if (restored != null) {
 
 ## Auto-Save Provider'ları
 
+### `fileVersionsProvider`
+
+`file_versions_provider.dart` içindeki `Provider<FileVersions>` her sekmede içerik, feedback ve oyun ayarları için dosya yoluna göre sürüm tutar.
+
+- Sunucudan okunan dosya güncellenirken veya silinirken son başarılı okuma ya da yazmanın `ETag` değeri `If-Match` ile gönderilir. İzlenen dosyada etiket eksikse istemci işlemi 428 ile durdurur. 412 yanıtı yerel taslağı ve eski etiketi korur. Elle kayıt da aynı sürüm koşulunu kullanır.
+- Yüklenen `data/content/` listesinde bulunmayan dosya veya GET ile 404 dönen feedback ve oyun ayarları POST ile oluşturulur. Yol arada alınmışsa 409 döner. Sunucu durumu hiç bilinmeyen yerel ZIP/JSON dosyası koşulsuz PUT ile yazılabilir.
+- `track` süren yazmaları izler. Zorunlu yeniden yükleme GET öncesinde `drain()` ile bunları bekler. Başarılı kanal eski kuyruğunu, zamanlayıcılarını ve kayıt hatalarını temizler. Başarısız kanalda bekleyen düzenlemeler korunur.
+
+### `reconnectGateProvider`
+
+`reconnect_gate_provider.dart` içindeki `StateProvider<ReconnectGate>` içerik, feedback ve oyun ayarları için ortaktır. `deciding` ve `reloading` sırasında üç kanal da yeni yazma başlatmaz. "Save to Server" kaydı açıp bekleyenleri gönderir. "Dismiss" seçilirse veya yeniden yükleme eksik kalırsa durum `dismissed` olur. Sunucuya elle kayıt başlatılınca `open` durumuna dönülür. Yeniden yükleme üç kanalda da başarılı olursa kayıt otomatik açılır ve bu sırada hazır kanallarda biriken değişiklikler yeniden zamanlanır.
+
 ### `autoSaveControllerProvider`
 - **Tip**: `StateNotifierProvider<AutoSaveController, SaveStatus>`
 - **Dosya**: `auto_save_providers.dart`
-- **Bağımlılık**: `autoLoadCompleteProvider`, `isServerConnectedProvider`, `contentStateProvider`, `assetServerClientProvider`, `savedBaselineProvider`, `validationResultsProvider`, `serverIdCountersSyncProvider`, `saveFailuresProvider`
-- **Açıklama**: ContentState değişikliklerini dinler, per-file 2s debounce ile server'a kaydeder. Ayrıca `validationResultsProvider`'ı dinleyerek daha önce çapraz dosya validasyon hatası yüzünden bloklanmış (`_blockedFiles`) bir dosyanın hatası başka bir dosyadaki düzenlemeyle giderildiğinde otomatik olarak yeniden kuyruğa alır. Status: `idle`, `saving`, `saved`, `error`. `AdminApp` tarafından eager `watch` edilir; aksi halde notifier oluşmaz ve kayıt yapılmaz. Başarılı PUT sonrası `savedBaselineProvider` yalnızca ilgili dosya dilimiyle güncellenir. Dinlemeye başladığı anda baseline'dan zaten farklı olan dosyaları da kuyruğa alır — bunlar hiçbir değişiklik olayı üretmez (ör. yüklemede `importContent`'in numaraladığı soru ID'leri). `feedbackAutoSaveProvider` ve `gameConfigAutoSaveProvider` da sürüm takibi (`_changeVersion`/`_savedVersion`) ve sıralı `_inFlightSave` kuyruğuyla çalışır; uçuş halindeki bir PUT sırasında gelen yeni düzenlemeleri düşürmez ve `AdminApp`'te eager initialize edilir. İkisi de yükleme tekrar "ready"ye girse bile dinleyicilerini yalnızca bir kez kurar (her reload'da ek bir dinleyici seti birikmez) ve `flushPendingSave` artık `Future<bool>` döndürür: dosya kaydedildiyse — ya da yazılacak bir şey/yazılabilir durum yoksa — `true`, sunucu bağlı değilse veya yazma başarısızsa `false`.
+- **Bağımlılık**: `autoLoadCompleteProvider`, `isServerConnectedProvider`, `contentStateProvider`, `assetServerClientProvider`, `savedBaselineProvider`, `validationResultsProvider`, `serverIdCountersSyncProvider`, `saveFailuresProvider`, `autoLoadProvider`, `fileVersionsProvider`, `reconnectGateProvider`
+- **Açıklama**: ContentState değişikliklerini dinler, per-file 2s debounce ile server'a kaydeder. Ayrıca `validationResultsProvider`'ı dinleyerek daha önce çapraz dosya validasyon hatası yüzünden bloklanmış (`_blockedFiles`) bir dosyanın hatası başka bir dosyadaki düzenlemeyle giderildiğinde otomatik olarak yeniden kuyruğa alır. Status: `idle`, `saving`, `saved`, `error`. `AdminApp` tarafından eager `watch` edilir; aksi halde notifier oluşmaz ve kayıt yapılmaz. Başarılı kayıt sonrası `savedBaselineProvider` yalnızca ilgili dosya dilimiyle güncellenir. Dinlemeye başladığı anda baseline'dan zaten farklı olan dosyaları da kuyruğa alır — bunlar hiçbir değişiklik olayı üretmez (ör. yüklemede `importContent`'in numaraladığı soru ID'leri). `feedbackAutoSaveProvider` ve `gameConfigAutoSaveProvider` da sürüm takibi (`_changeVersion`/`_savedVersion`) ve sıralı `_inFlightSave` kuyruğuyla çalışır; uçuş halindeki bir PUT sırasında gelen yeni düzenlemeleri düşürmez ve `AdminApp`'te eager initialize edilir. İkisi de yükleme tekrar "ready"ye girse bile dinleyicilerini yalnızca bir kez kurar (her reload'da ek bir dinleyici seti birikmez). `flushPendingSave` bekleyen değişiklik yoksa veya yazma başarılıysa `true` döndürür. Başarısız yeniden yükleme yüzünden yazılamayan bir taslak varsa hata kaydedip `false` döndürür.
 
 **Dosya başına tek yazma.** Aynı yol için aynı anda iki PUT çalışmaz (`_inFlight`): uçuştaki bir yazma varken istenen kayıt onu bekler ve başladığı andaki en güncel state'i yazar; böylece son yazma her zaman son düzenlemeyi taşır ve baseline tamamlanma sırasına göre değil yazma sırasına göre birleşir. `data/id_counters.json` genel PUT yerine `ServerIdCountersSync.writeCounters()` ile yazılır (koşullu, sayaçları asla düşürmez).
 
-**Silinen content dosyası.** Kaldırılan bir kitabın `data/content/*.json` dosyası için DELETE, ancak `books.json` (o kitap olmadan) başarıyla yazıldıktan sonra gönderilir; `books.json` validasyonla bloklanıyorsa ya da yazılamıyorsa dosya bekler. Baseline'ın books dilimi `queueAllFiles`'ın boş yer tutucusuysa (`_booksBaselineIsPlaceholder`) sunucudaki `books.json` hakkında bir şey söylemez; yalnızca başarılı bir `books.json` yazması kanıt sayılır.
+**Kitap yayını.** `_serverState` yalnızca sunucudan yüklenen veya başarıyla yazılan içeriği izler. Çevrimdışı ZIP indirmesi `savedBaselineProvider` değerini güncelleyebilir ama `_serverState` değişmez. Yeni bir kitap ID’si ve `content_file` eşleşmesi için `books.json` kaydı, içerik dosyasının güncel ve geçerli hali sunucuda doğrulanana kadar bekler. Devam eden yüklemeden sonra son düzenlemeler tekrar kontrol edilir. Mevcut eşleşmelerde bölüm değişiklikleri tek başına katalog kaydını bekletmez.
+
+**Silinen içerik dosyası.** Sunucunun doğruladığı `books.json` dosyaya artık başvurmuyorsa koşullu DELETE gönderilir. Yalnızca yerelde oluşturulup vazgeçilen taslak aynı adlı sunucu dosyasını silmez.
 
 **`flushPendingSaves({allFiles})`** (Ctrl/Cmd+S ve reconnect dialogunun "Save to Server" butonu, `saveAllToServer` üzerinden) timer'ları iptal edip bekleyenleri hemen yazar; zaten uçuşta olan yazmaları da bekler ve `Future<bool>` döndürür: her şey sunucudaysa `true` (validasyonla bloklu ya da reddedilmiş dosya varsa, ya da bekleyen dosya varken bağlantı yoksa `false`). Manuel kayıt kalıcı reddedilmiş dosyaları da yeniden dener. **`queueAllFiles()`** dolu tüm JSON yollarını hem bekleyenlere ekler hem debounce ile zamanlar (ZIP import yazılsın diye); henüz baseline yoksa boş state'i baseline yapar, böylece dosyalar yazılana kadar "unsaved", hepsi yazılınca temiz görünür.
 
-**Hata nedenleri.** Başarısız her yazma için son hata (durum kodu + mesaj) `saveFailuresProvider`'a yazılır (bkz. aşağıdaki "Kayıt Hatası Provider'ı"). 403/409/415 tekrarlamanın düzeltemeyeceği durumlardır: bu dosya, başka bir dosyadaki ilgisiz bir düzenlemenin tetiklediği validasyon yeniden çalışmasıyla tekrar denenmez; yalnızca o dosyanın yeni bir düzenlemesi ya da manuel kayıt yeniden dener.
+**Hata nedenleri.** Başarısız her yazma için son hata (durum kodu + mesaj) `saveFailuresProvider`'a yazılır (bkz. aşağıdaki "Kayıt Hatası Provider'ı"). 403/409/412/415 tekrarlamanın düzeltemeyeceği durumlardır: bu dosya, başka bir dosyadaki ilgisiz bir düzenlemenin tetiklediği validasyon yeniden çalışmasıyla tekrar denenmez; yalnızca o dosyanın yeni bir düzenlemesi ya da manuel kayıt yeniden dener.
 
 ### `gameConfigProvider` / `gameConfigLoadProvider` / `gameConfigAutoSaveProvider`
 - **Dosya**: `game_config_providers.dart`, `game_config_auto_save_providers.dart`
-- **Açıklama**: `data/game_config.json` yükleme ve 2s debounce PUT. ContentState'e karışmaz. 404 → seed defaults.
+- **Açıklama**: `data/game_config.json` içeriğini ayrı yükler. Değişiklikten 2 saniye sonra koşullu PUT ile kaydeder. 404 durumunda varsayılan değerlerle başlar ve ilk kayıtta POST kullanır.
 
 ### `saveStatusProvider`
 - **Tip**: `Provider<SaveStatus>`
@@ -399,12 +415,12 @@ if (restored != null) {
 - **Açıklama**: Bellekteki ID sayaçlarını sunucudaki `data/id_counters.json` ile birleştirir, o dosyayı sayaçları asla düşürmeden yazar ve yeni ID'leri kullanılmadan önce sunucuda rezerve eder; iki sekme/oturum aynı ID'yi commit edemez. `AutoSaveController` oluşurken okur, böylece birleştirme ilk yazmayı beklemeden bağlanınca başlar.
 
   - **Birleştirme**: Sunucuya her bağlanışta (içerik varsa) sayaçlar alan bazında max ile birleştirilir (`mergeIdCounters`). Başarılı bir birleştirme `freshness` (10 sn) boyunca günceldir; eşzamanlı birleştirmeler tek bir GET'i paylaşır. Bağlantı kopunca GET'in sonucu bir sonraki bağlantıya sızmasın diye epoch artırılır, uçuştaki GET paylaşımı sıfırlanır ve ETag/zaman damgası unutulur.
-  - **Koşullu yazma**: Son okumanın ETag'i `If-Match` ile gönderilir; son okuma 404 idiyse dosya POST ile oluşturulur (başka biri arada yarattıysa 409; koşulsuz PUT onun sayaçlarını ezerdi). 412 ya da 409 gelirse dosya yeniden okunur, max ile birleştirilir ve yazma tekrar denenir (en fazla 6 deneme, sonra `AssetServerException(412)`). Sunucu ETag göndermiyorsa yazma koşulsuzdur ve bir sonraki yazma önce okur.
+  - **Koşullu yazma**: Son okumanın ETag'i `If-Match` ile gönderilir; son okuma 404 idiyse dosya POST ile oluşturulur (başka biri arada yarattıysa 409; koşulsuz PUT onun sayaçlarını ezerdi). 412 ya da 409 gelirse dosya yeniden okunur, max ile birleştirilir ve yazma tekrar denenir (en fazla 6 deneme, sonra `AssetServerException(412)`). Mevcut sayaç dosyasının ETag değeri eksikse yazma ve rezervasyon `IdCountersSyncException` ile durur. Sonraki deneme önce dosyayı yeniden okur.
   - `writeCounters()` → `Future<IdCounters>`: sayaçlar okunamıyorsa hiçbir şey yazmaz ve `IdCountersSyncException` fırlatır.
   - `reserveIds(IdKind kind, {int count = 1})` → ilk ID: ilgili sayacı son rezerve ID'ye yükseltip koşullu yazar; çakışmada yeniden okuyup sonraki boş aralığı dener. Yazma sürerken yerelde aynı aralıktan bir ID verildiyse (`isIdInUse`) bir sonraki aralığa geçer. Başarıda `ContentNotifier.acceptReservedIds` çağrılır. `reserveNextQuestionId` / `reserveNextLevelId` / `reserveNextBookId` / `reserveNextSeriesId` `reserveIds`'in tek ID'lik kısayollarıdır.
   - `refreshIfStale()`: son birleştirme 10 sn'den eskiyse sunucu sayaçlarını sessizce yeniler.
 
-  Bağlıyken ID'ler kullanılmadan önce sunucuda rezerve edilir: oluşturma formları ilk ihtiyaçta (yükleme ya da kaydet) `claimCreateId` ile; soru oluşturma (`EditPanel`) tek ID; toplu ekleme (`ContentExplorerScreen`) tüm aralık; ZIP import (Dashboard) ID'siz sorular için bir aralık rezerve eder ve rezerve edemezse import'u yapmadan durur. Bağlı değilken (ZIP modu) yerel sayaçlar kullanılır.
+  Bağlıyken ID'ler kullanılmadan önce sunucuda rezerve edilir: oluşturma formları ilk ihtiyaçta (yükleme ya da kaydet) `claimCreateId` ile; soru oluşturma (`EditPanel`) tek ID; toplu ekleme (`ContentExplorerScreen`) tüm aralık; otomatik yükleme ve ZIP import (Dashboard) ID'siz sorular için bir aralık rezerve eder ve rezerve edemezse import'u yapmadan durur. Bağlı değilken (ZIP modu) yerel sayaçlar kullanılır.
 
 ---
 
@@ -469,7 +485,7 @@ if (restored != null) {
 ### `saveFailuresProvider`
 - **Tip**: `StateProvider<Map<String, SaveFailure>>`
 - **Dosya**: `save_failure_providers.dart`
-- **Açıklama**: Her API yolu için son yazma hatası (`SaveFailure`: `statusCode?` + `message`); üç auto-save kanalı da yazar, yol başarıyla yazılınca girdi silinir. Daha önce hata nedeni atılıyor ve yalnızca "Validation ekranına bak" ipucu veriliyordu. `AppShell`'in kırmızı noktasının tooltip'i ve `saveAllToServerWithFeedback` snackbar'ı `describeSaveFailures` ile her başarısız dosya için bir satır (`data/series.json: 403 ...`) gösterir; girdi yoksa eski genel ipucu kalır. `SaveFailure.isPermanent`: 403/409/415. Yardımcılar: `recordSaveFailure(ref, path, error)`, `clearSaveFailure(ref, path)`.
+- **Açıklama**: Her API yolu için son yazma hatası (`SaveFailure`: `statusCode?` + `message`); üç auto-save kanalı da yazar, yol başarıyla yazılınca veya ilgili kanal başarıyla yeniden yüklenince girdi silinir. Daha önce hata nedeni atılıyor ve yalnızca "Validation ekranına bak" ipucu veriliyordu. `AppShell`'in kırmızı noktasının tooltip'i ve `saveAllToServerWithFeedback` snackbar'ı `describeSaveFailures` ile her başarısız dosya için bir satır (`data/series.json: 403 ...`) gösterir; girdi yoksa eski genel ipucu kalır. `SaveFailure.isPermanent`: 403/409/412/415. Yardımcılar: `recordSaveFailure(ref, path, error)`, `clearSaveFailure(ref, path)`.
 
 ### `hasSaveErrorProvider`
 - **Tip**: `Provider<bool>`
@@ -510,7 +526,7 @@ if (restored != null) {
 - **Tip**: `Provider<bool>`
 - **Dosya**: `auto_save_providers.dart`
 - **Bağımlılık**: `autoLoadProvider`
-- **Açıklama**: ZIP import'tan gelen veya sunucudan hiç `GET` ile yüklenmemiş bir oturum varsa `true` (`hasLoadedOnce && !loadedFromServer`)
+- **Açıklama**: Yerel oturum henüz sunucuyla eşitlenmemişse `true` (`hasLoadedOnce && !loadedFromServer`)
 
 ---
 

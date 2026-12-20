@@ -10,9 +10,11 @@ import '../../providers/content_providers.dart';
 import '../../providers/dashboard_providers.dart';
 import '../../providers/feedback_auto_save_providers.dart';
 import '../../providers/feedback_content_providers.dart';
+import '../../providers/file_versions_provider.dart';
 import '../../providers/game_config_auto_save_providers.dart';
 import '../../providers/game_config_providers.dart';
 import '../../providers/history_providers.dart';
+import '../../providers/reconnect_gate_provider.dart';
 import '../../providers/save_failure_providers.dart';
 
 // Save and export actions shared by the keyboard shortcuts, the dashboard and
@@ -28,15 +30,25 @@ import '../../providers/save_failure_providers.dart';
 /// finished told the reconnect logic the server held this tree even when
 /// every write was rejected.
 Future<bool> saveAllToServer(WidgetRef ref) async {
+  final gate = ref.read(reconnectGateProvider);
+  if (gate == ReconnectGate.deciding || gate == ReconnectGate.reloading) {
+    return false;
+  }
+  if (gate == ReconnectGate.dismissed) {
+    ref.read(reconnectGateProvider.notifier).state = ReconnectGate.open;
+  }
+  final versions = ref.read(fileVersionsProvider);
   final contentSave = ref.read(autoSaveControllerProvider.notifier);
   final feedbackSave = ref.read(feedbackAutoSaveProvider.notifier);
   final gameConfigSave = ref.read(gameConfigAutoSaveProvider.notifier);
   final autoLoad = ref.read(autoLoadProvider.notifier);
 
   final results = await Future.wait([
-    contentSave.flushPendingSaves(allFiles: true),
-    feedbackSave.flushPendingSave(force: true),
-    gameConfigSave.flushPendingSave(force: true),
+    // A ZIP-only session has no server baseline. For a loaded session,
+    // manual save drains the edit queue without rewriting untouched files.
+    contentSave.flushPendingSaves(allFiles: !autoLoad.loadedFromServer),
+    feedbackSave.flushPendingSave(force: !versions.tracked('data/feedback.json')),
+    gameConfigSave.flushPendingSave(force: !versions.tracked('data/game_config.json')),
   ]);
   final ok = results.every((r) => r);
   if (ok && autoLoad.mounted) autoLoad.markSyncedToServer();

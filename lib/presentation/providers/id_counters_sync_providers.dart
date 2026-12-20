@@ -43,8 +43,8 @@ const String idCountersApiPath = 'data/id_counters.json';
 ///   sits above the (raised) local counter.
 ///
 /// Callers reserve only while connected; offline (ZIP mode) the local
-/// counters are the only ones there are. A server that sends no ETag cannot
-/// be written conditionally; writes to it are unconditional, as before.
+/// counters are the only ones there are. An existing counter file must
+/// have a version before this session may raise it.
 class ServerIdCountersSync {
   ServerIdCountersSync(this._ref) {
     _ref.listen<ServerConnectivity>(
@@ -238,6 +238,12 @@ class ServerIdCountersSync {
         // our 404; an unconditional PUT would overwrite its counters.
         newEtag = await client.createFile(idCountersApiPath, bytes);
       } else {
+        if (_etag == null || _etag!.isEmpty) {
+          _mergedAt = null;
+          throw const IdCountersSyncException(
+            'Cannot update id_counters.json without its ETag. Reload and retry.',
+          );
+        }
         newEtag =
             await client.putFile(idCountersApiPath, bytes, ifMatch: _etag);
       }

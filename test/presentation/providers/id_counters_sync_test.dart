@@ -54,7 +54,8 @@ void main() {
     serverUp = false;
     puts = {};
     countersGets = 0;
-    countersGet = () async => http.Response(_serverCounters, 200);
+    countersGet = () async => http.Response(_serverCounters, 200,
+        headers: {'etag': '"counters-v1"'});
     final mock = MockClient((r) async {
       if (!serverUp) throw http.ClientException('connection refused');
       if (r.url.path == '/api/health') return http.Response(_health, 200);
@@ -65,6 +66,9 @@ void main() {
       // POST creates a file (id_counters.json after a 404, follow-up 2);
       // this server never has one, so it always succeeds.
       if (r.method == 'PUT' || r.method == 'POST') {
+        if (r.method == 'PUT' && r.url.path == _countersPath) {
+          expect(r.headers['if-match'], '"counters-v1"');
+        }
         puts[r.url.path] = r.body;
         return http.Response('{"success":true}', 200);
       }
@@ -120,7 +124,8 @@ void main() {
     expect(puts.keys, isNot(contains(_countersPath)),
         reason: 'counters must wait for the server value');
 
-    gate.complete(http.Response(_serverCounters, 200));
+    gate.complete(http.Response(_serverCounters, 200,
+        headers: {'etag': '"counters-v1"'}));
     await flush;
 
     expect(countersGets, 1, reason: 'the eager merge and the flush share it');
@@ -164,7 +169,8 @@ void main() {
         container.read(autoSaveControllerProvider.notifier).hasPendingSaves,
         isTrue);
 
-    countersGet = () async => http.Response(_serverCounters, 200);
+    countersGet = () async => http.Response(_serverCounters, 200,
+        headers: {'etag': '"counters-v1"'});
     await container
         .read(autoSaveControllerProvider.notifier)
         .flushPendingSaves();

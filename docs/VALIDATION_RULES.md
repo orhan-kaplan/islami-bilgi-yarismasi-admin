@@ -9,7 +9,7 @@
 Error-level kurallar iki yeri birden bloklar:
 
 - **ZIP export** — tek bir error bile tüm export'u durdurur (`ValidationBlockedExportException`).
-- **Per-file auto-save** — `isSaveAllowedForFile()` yalnızca issue'nun `sourceFile`'ına bakar, yani bir content dosyasındaki tek bir error o dosyanın tamamının (içindeki bütün level ve soruların) sunucuya yazılmasını durdurur. Diğer dosyalar kaydedilmeye devam eder.
+- **Per-file auto-save** — `isSaveAllowedForFile()` yalnızca issue'nun `sourceFile`'ına bakar, yani bir content dosyasındaki tek bir error o dosyanın tamamının (içindeki bütün level ve soruların) sunucuya yazılmasını durdurur. Bağımsız dosyalar kaydedilmeye devam eder. `books.json` yeni bir kitap veya içerik bağlantısı ekliyorsa kayıt, ilgili dosyanın geçerli ve güncel hâli sunucuya yazılana kadar bekler.
 
 Warning-level kurallar ikisini de bloklamaz.
 

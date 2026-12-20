@@ -56,13 +56,23 @@ StatefulShellRoute.indexedStack(
 Metin alanı aktifken undo/redo/? kısayolları bastırılır (native text editing korunur).
 
 **Kaydet / export yardımcıları** (`widgets/shared/save_export_actions.dart`): kaydetme için Ctrl+S ve reconnect dialogunun "Save to Server" butonu, export için Ctrl+E / bağlantısız Ctrl+S ve Dashboard'daki "Export ZIP" butonu aynı yardımcıları kullanır (her biri kendi kopyasını taşırken kopyalar birbirinden ayrılmıştı; ör. Ctrl+E bağlıyken de baseline'ı ilerletiyordu):
-- `saveAllToServer(ref)` → `Future<bool>`: içerik, feedback ve game config'i `flushPendingSaves(allFiles: true)` / `flushPendingSave(force: true)` ile yazar; yalnızca hepsi başarılıysa oturumu `markSyncedToServer()` ile "sunucuyla senkron" işaretler (eskiden yazmalar bitmeden işaretleniyordu).
-- `saveAllToServerWithFeedback(context, ref, {startMessage})`: başlangıç snackbar'ı (yüklenmediği için atlanan sidecar'ları adıyla belirtir), başarısızlıkta başarısız her dosyanın durum kodu + sunucu mesajını gösteren 10 sn'lik snackbar; hata nedeni yoksa dosyaların içerik hataları yüzünden kaydedilmediğini söyler.
+- `saveAllToServer(ref)` sunucudan yüklenmiş oturumda bekleyen kayıtları tamamlar. Değişmemiş, sürümü izlenen dosyaları yeniden yazmaz. Henüz sunucuyla eşitlenmemiş yerel oturumda tüm dolu içerik dosyalarını kuyruğa alır. Sürüm takibi başlamamış, yazılabilir feedback ve oyun ayarlarını da kaydeder. Üç kanal da başarılı olduğunda `markSyncedToServer()` çağrılır.
+- `saveAllToServerWithFeedback` başlangıçta atlanan dosyaları, hata durumunda dosya başına hata nedenini gösterir. **412** görürseniz yerel düzenlemelerin bir kopyasını alın, güncel dosyaları yeniden yükleyip değişiklikleri tekrar uygulayın. **428** için `ETag` başlığını tarayıcıya açan bir sunucudan yeniden yükleyin.
 - `exportZipDownload(context, ref)`: ZIP'i üretip indirir. `feedback.json` / `game_config.json` yalnızca yüklenmişse (ya da import edilmişse) eklenir; eklenmeyenler snackbar'da adıyla söylenir. Saved baseline yalnızca **bağlı değilken** ilerler (ZIP o zaman kayıt yerine geçer; Ctrl+E dahil bağlıyken baseline'a dokunmaz). Validation hatası "Export Blocked", diğer hatalar "Export Failed" dialogunda gösterilir.
 
 ### BeforeUnloadGuard
 
 Unsaved changes varken tarayıcı sekmesini kapatmaya çalışıldığında native `beforeunload` dialogu gösterilir.
+
+### Yeniden bağlantı
+
+Kaydedilmemiş değişiklikler veya sunucuyla eşitlenmemiş bir yerel oturum varsa "Server Reconnected" açılır. Karar verilene kadar içerik, feedback ve oyun ayarları için hem otomatik kayıt hem sunucuya elle kayıt bekletilir.
+
+- **Save to Server** bekleyen değişiklikleri üç kanalda kaydeder. Sunucudaki durumu bilinmeyen bir dosya için ZIP’ten gelen içerik aynı yoldaki verilerin üzerine yazılabilir.
+- **Dismiss** yerel düzenlemeleri korur. Sonraki düzenlemeler de dahil olmak üzere otomatik kayıt, bağlıyken Ctrl/Cmd+S ile elle kayıt başlatılana kadar duraklar.
+- **Reload from Server** devam eden yazmaların bitmesini bekler. Başarıyla yüklenen her kanalda sunucudaki veri yerel taslağın yerini alır. Yükleme kısmen başarısız olursa "Reload incomplete. Auto-save remains paused." görünür. Başarısız kanaldaki bekleyen değişiklikler korunur.
+
+### Navigasyon
 
 - `StatefulShellRoute.indexedStack` ile her branch kendi state'ini korur
 - `NavigationRail.onDestinationSelected` → `navigationShell.goBranch(index)`
@@ -106,7 +116,7 @@ Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
   - Validation dışı hatalar "Export Failed" dialogunda gösterilir
 - "Open Explorer" → içerik varsa `/explorer` sayfasını açar
 - "Validate All" butonu → `/validation` sayfasına yönlendirme
-- "Retry" butonu (auto-load başarısız olduğunda) → `performAutoLoad()` tekrar dener
+- "Retry" butonu (auto-load başarısız olduğunda) → Tarayıcıda içerik varsa onay ister, ardından `performAutoLoad(force: true)` ile yeniden yükler
 
 **Kullandığı provider'lar:**
 - `autoLoadProvider` / `autoLoadErrorProvider` — Auto-load durumu ve hata detayı
@@ -370,9 +380,7 @@ Scaffold
 - `feedbackContentProvider` — Feedback CRUD işlemleri
 - `gameConfigProvider` — Eşik / saat dilimi etiketleri (salt okunur)
 
-Not: `feedbackAutoSaveProvider` bu ekranda hiç izlenmez/okunmaz — otomatik
-kaydetme kendi provider'ında arka planda çalışır; ekran yalnızca export/reconnect
-sırasında `app_router.dart`'ın `flushPendingSave()` çağrısı üzerinden dolaylı etkilenir.
+`feedbackAutoSaveProvider` arka planda çalışır. Sunucuya elle kayıt sırasında `saveAllToServer` bu kanalın `flushPendingSave()` metodunu çağırır.
 
 Streak sekmeleri `feedback.json` anahtarlarından üretilir (`3 gün serisi`); 3/7/30 zorunlu değildir. Bant ekleme FAB'ı yoktur.
 

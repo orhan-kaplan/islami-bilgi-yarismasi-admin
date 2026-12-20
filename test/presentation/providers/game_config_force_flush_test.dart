@@ -109,7 +109,7 @@ void main() {
 
     test('PUTs the edited config after a successful load', () async {
       final container = createContainer((_) async =>
-          http.Response('{"quiz":{"lives":5}}', 200));
+          http.Response('{"quiz":{"lives":5}}', 200, headers: {'etag': '"config-v1"'}));
       container.read(gameConfigAutoSaveProvider);
       await pumpEventQueue();
       expect(container.read(gameConfigLoadProvider),
@@ -126,6 +126,7 @@ void main() {
 
       final sent = gameConfigPuts();
       expect(sent, hasLength(1));
+      expect(sent.single.headers['if-match'], '"config-v1"');
       final quiz = (jsonDecode(sent.single.body) as Map)['quiz'] as Map;
       expect(quiz['lives'], 7);
     });

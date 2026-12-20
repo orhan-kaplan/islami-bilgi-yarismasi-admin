@@ -452,9 +452,12 @@ Sunucudan gelebilecek, istemci tarafında anlamı olan durumlar:
 | Kod | Ne zaman |
 |-----|----------|
 | 403 | Yol assets kökünün dışına çıkıyor, adda kontrol karakteri var, ya da yazma isteği izinli olmayan bir `Origin` taşıyor |
-| 412 | `ifMatch` verilen `putFile`/`deleteFile`'da dosya o okumadan beri değişmiş (ya da yok); sunucu hiçbir şeye dokunmaz |
+| 404 | `deleteFile` hedefi zaten yok. Kitap içeriğini kaldırırken bu sonuç başarılı sayılır |
+| 412 | Koşullu `putFile` veya `deleteFile` sırasında sürüm uyuşmadı ya da koşullu `putFile` hedefi yok. Dosya değişmez |
 | 409 | `createFile` için dosya zaten var; `syncPubspec` için pubspec.yaml'da `- assets/images/` çapa satırı yok (dosya değiştirilmedi) |
 | 415 | Uzantı, hedef dizin için izinli listede değil |
+
+İçerik, feedback ve oyun ayarlarını kaydederken `FileVersions` okunan dosyanın `ETag` değerini `ifMatch` olarak geçirir. İzlenen dosyanın etiketi eksikse istemci isteği göndermeden `AssetServerException(428, ...)` üretir. Sunucuda bulunmadığı bilinen dosyalar için `createFile` kullanılır.
 
 ---
 
@@ -624,7 +627,7 @@ class PreviewResultServerError extends PreviewResult { final String message; }
 **Dosya**: `game_config_validator.dart`
 **Pattern**: Pure-function validator
 
-`GameConfigState` üzerinde yapısal/semantik kuralları kontrol eder — `ContentValidator`'ın game_config.json karşılığı. Game Config ekranında ve `gameConfigAutoSaveProvider` tarafından kayıt öncesi gate olarak kullanılır (`game_config_auto_save_providers.dart:66`).
+`GameConfigState` üzerinde yapısal/semantik kuralları kontrol eder — `ContentValidator`'ın game_config.json karşılığı. Game Config ekranında ve `gameConfigAutoSaveProvider` tarafından kayıt öncesi gate olarak kullanılır (`game_config_auto_save_providers.dart`).
 
 `ContentValidator.validateAll`'dan farklı olarak `ValidationIssue`/severity üretmez: dönen her string bloklayıcıdır, warning-level bir ayrım yoktur. `SaveGating` de kullanmaz — auto-save controller listenin boş olup olmadığına doğrudan bakar. Bu kanalın hataları `validationResultsProvider`/`healthScoreProvider`'a girmez; yalnızca kendi ekranını ve kendi auto-save'ini gate'ler. Tek bağ ters yöndedir: `validationResultsProvider` game config'ten yalnızca `quiz.lives` değerini okur (11.7 uyarısı için), dolayısıyla `lives` değişimi içerik health score'unu etkileyebilir. Lottie kısa-yol kontrolü için `feedback_validator.dart`'taki `isValidLottieShortPath`'i paylaşır.
 

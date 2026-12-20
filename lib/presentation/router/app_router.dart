@@ -9,6 +9,7 @@ import '../providers/content_providers.dart';
 import '../providers/feedback_content_providers.dart';
 import '../providers/game_config_providers.dart';
 import '../providers/history_providers.dart';
+import '../providers/reconnect_gate_provider.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/explorer/content_explorer_screen.dart';
 import '../screens/assets/assets_screen.dart';
@@ -36,62 +37,78 @@ class AppShell extends ConsumerStatefulWidget {
   ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends ConsumerState<AppShell> {
-  @override
-  void initState() {
-    super.initState();
-  }
+enum _ReconnectChoice { save, reload }
 
-  /// Shows a dialog when the server reconnects and there are unsaved changes,
-  /// letting the user choose to save to server, reload from server, or dismiss.
-  void _showReconnectionDialog(BuildContext context, WidgetRef ref) {
-    showDialog<void>(
+class _AppShellState extends ConsumerState<AppShell> {
+  Future<void> _showReconnectionDialog() async {
+    final gate = ref.read(reconnectGateProvider.notifier);
+    if (gate.state == ReconnectGate.deciding ||
+        gate.state == ReconnectGate.reloading) {
+      return;
+    }
+    gate.state = ReconnectGate.deciding;
+    final choice = await showDialog<_ReconnectChoice>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Server Reconnected'),
-          content: const Text(
-            'The asset server is back online and you have unsaved changes. '
-            'What would you like to do?',
+      builder: (dialog) => AlertDialog(
+        title: const Text('Server Reconnected'),
+        content: const Text(
+          'You have unsaved changes. Dismiss keeps auto-save paused '
+          'until you save manually.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Dismiss'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-              },
-              child: const Text('Dismiss'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                ref.read(autoLoadProvider.notifier).performAutoLoad(force: true);
-                ref.read(feedbackLoadProvider.notifier).performLoad(force: true);
-                ref.read(gameConfigLoadProvider.notifier).performLoad(force: true);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Reloading content from server...'),
-                    duration: Duration(seconds: 2),
-                  ),
-                );
-              },
-              child: const Text('Reload from Server'),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                saveAllToServerWithFeedback(
-                  context,
-                  ref,
-                  startMessage: 'Saving changes to server...',
-                );
-              },
-              child: const Text('Save to Server'),
-            ),
-          ],
-        );
-      },
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, _ReconnectChoice.reload),
+            child: const Text('Reload from Server'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, _ReconnectChoice.save),
+            child: const Text('Save to Server'),
+          ),
+        ],
+      ),
     );
+    if (!mounted) return;
+    if (choice == null) {
+      gate.state = ReconnectGate.dismissed;
+      return;
+    }
+    if (choice == _ReconnectChoice.save) {
+      gate.state = ReconnectGate.open;
+      await saveAllToServerWithFeedback(
+        context,
+        ref,
+        startMessage: 'Saving changes to server...',
+      );
+      return;
+    }
+
+    gate.state = ReconnectGate.reloading;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Reloading content from server...'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+    await Future.wait([
+      ref.read(autoLoadProvider.notifier).performAutoLoad(force: true),
+      ref.read(feedbackLoadProvider.notifier).performLoad(force: true),
+      ref.read(gameConfigLoadProvider.notifier).performLoad(force: true),
+    ]);
+    if (!mounted) return;
+    final failed = ref.read(autoLoadProvider) != AutoLoadStatus.loaded ||
+        ref.read(feedbackLoadProvider) == FeedbackLoadStatus.failed ||
+        ref.read(gameConfigLoadProvider) == GameConfigLoadStatus.failed;
+    gate.state = failed ? ReconnectGate.dismissed : ReconnectGate.open;
+    if (failed) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Reload incomplete. Auto-save remains paused.'),
+      ));
+    }
   }
 
   @override
@@ -115,7 +132,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         final hasLocalWork = ref.read(hasUnsavedWorkProvider) ||
             ref.read(hasUnsyncedLocalSessionProvider);
         if (hasLocalWork) {
-          _showReconnectionDialog(context, ref);
+          _showReconnectionDialog();
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(

@@ -15,6 +15,13 @@ class SaveFailure {
   /// Builds a failure from whatever the write threw.
   factory SaveFailure.from(Object error) {
     if (error is AssetServerException) {
+      if (error.statusCode == 412) {
+        return const SaveFailure(
+          statusCode: 412,
+          message: 'File changed on the server. Keep a copy of your edits, '
+              'then reload and reapply them.',
+        );
+      }
       return SaveFailure(statusCode: error.statusCode, message: error.message);
     }
     if (error is TimeoutException) {
@@ -29,10 +36,10 @@ class SaveFailure {
   final String message;
 
   /// Statuses that repeating the same write cannot fix: 403 (refused path or
-  /// origin), 409 (a directory or an existing file in the way), 415 (refused
-  /// file type). Such a file is retried only on a new edit of that file or a
-  /// manual save, never as a side effect of editing something else.
-  static const permanentStatusCodes = {403, 409, 415};
+  /// origin), 409 (a directory or an existing file in the way), 412 (stale
+  /// version), 415 (refused file type). Retry only on a new edit to this
+  /// file or on manual save.
+  static const permanentStatusCodes = {403, 409, 412, 415};
 
   bool get isPermanent =>
       statusCode != null && permanentStatusCodes.contains(statusCode);

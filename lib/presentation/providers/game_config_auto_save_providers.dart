@@ -8,6 +8,8 @@ import '../../data/models/game_config_models.dart';
 import '../../data/services/game_config_validator.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
+import 'file_versions_provider.dart';
+import 'reconnect_gate_provider.dart';
 import 'save_failure_providers.dart';
 import 'game_config_providers.dart';
 
@@ -29,6 +31,7 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
   }
 
   final Ref _ref;
+  Timer? _resetStatus;
   Timer? _debounceTimer;
   bool _hasPendingChange = false;
   int _changeVersion = 0;
@@ -41,18 +44,31 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
 
   static const Duration _debounceDuration = Duration(seconds: 2);
 
-  void _init() {
-    final loadStatus = _ref.read(gameConfigLoadProvider);
-    if (loadStatus == GameConfigLoadStatus.loaded) {
-      _startListening();
-      return;
-    }
+  bool get _canWrite =>
+      _ref.read(isServerConnectedProvider) &&
+      _ref.read(reconnectGateProvider) == ReconnectGate.open &&
+      _ref.read(gameConfigWritableProvider);
 
-    _ref.listen<GameConfigLoadStatus>(gameConfigLoadProvider, (previous, next) {
-      if (next == GameConfigLoadStatus.loaded &&
-          previous != GameConfigLoadStatus.loaded) {
-        _startListening();
+  void _init() {
+    _ref.listen(reconnectGateProvider, (previous, next) {
+      if (previous == ReconnectGate.reloading && next == ReconnectGate.open &&
+          hasPendingChange) {
+        _scheduleSave();
       }
+    });
+    if (_ref.read(gameConfigWritableProvider)) _startListening();
+    _ref.listen<GameConfigLoadStatus>(gameConfigLoadProvider, (previous, next) {
+      if (next != GameConfigLoadStatus.loaded) return;
+      if (_listening && previous == GameConfigLoadStatus.loading) {
+        // A successful reload replaces the draft and cancels its old timer.
+        _debounceTimer?.cancel();
+        _debounceTimer = null;
+        _savedVersion = ++_changeVersion;
+        _hasPendingChange = false;
+        clearSaveFailure(_ref, 'data/game_config.json');
+        state = GameConfigSaveStatus.idle;
+      }
+      _startListening();
     });
   }
 
@@ -61,7 +77,10 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
     if (_listening) return;
     _listening = true;
     _ref.listen<GameConfigState>(gameConfigProvider, (previous, next) {
-      if (previous == null) return;
+      if (previous == null ||
+          _ref.read(gameConfigLoadProvider) == GameConfigLoadStatus.loading) {
+        return;
+      }
       _onContentChanged();
     });
   }
@@ -72,6 +91,10 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
   void _onContentChanged() {
     _changeVersion++;
     _hasPendingChange = true;
+    _scheduleSave();
+  }
+
+  void _scheduleSave() {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounceDuration, () {
       _runSerializedSave(flushImmediate: false);
@@ -100,7 +123,9 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
 
       final shouldForce = force;
       force = false;
-      final saveFuture = _saveOnce(force: shouldForce);
+      final saveFuture = _ref
+          .read(fileVersionsProvider)
+          .track(_saveOnce(force: shouldForce));
       _inFlightSave = saveFuture;
       final shouldContinue = await saveFuture;
       if (identical(_inFlightSave, saveFuture)) {
@@ -112,8 +137,7 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
 
   Future<bool> _saveOnce({bool force = false}) async {
     if (!mounted) return false;
-    if (!_ref.read(gameConfigWritableProvider)) return false;
-    if (!_ref.read(isServerConnectedProvider)) return false;
+    if (!_canWrite) return false;
     if (!force && !hasPendingChange) return false;
 
     final targetVersion = _changeVersion;
@@ -138,7 +162,9 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
           const JsonEncoder.withIndent('  ').convert(contentState.toJson());
       final bytes = Uint8List.fromList(utf8.encode(jsonString));
 
-      await client.putFile('data/game_config.json', bytes);
+      await _ref
+          .read(fileVersionsProvider)
+          .write(client, 'data/game_config.json', bytes);
       clearSaveFailure(_ref, 'data/game_config.json');
 
       _savedVersion = targetVersion;
@@ -150,7 +176,8 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
 
       if (mounted) {
         state = GameConfigSaveStatus.saved;
-        Future.delayed(const Duration(seconds: 2), () {
+        _resetStatus?.cancel();
+        _resetStatus = Timer(const Duration(seconds: 2), () {
           if (mounted &&
               state == GameConfigSaveStatus.saved &&
               !hasPendingChange) {
@@ -184,8 +211,14 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
     _debounceTimer = null;
 
     if (!force && !hasPendingChange) return true;
-    if (!_ref.read(gameConfigWritableProvider)) return true;
-    if (!_ref.read(isServerConnectedProvider)) return false;
+    if (!_ref.read(gameConfigWritableProvider)) {
+      if (!hasPendingChange) return true;
+      state = GameConfigSaveStatus.error;
+      recordSaveFailure(_ref, 'data/game_config.json',
+          'Reload failed. Your local edits are still pending.');
+      return false;
+    }
+    if (!_canWrite) return false;
 
     await _runSerializedSave(flushImmediate: true, force: force);
     return mounted && state != GameConfigSaveStatus.error && !hasPendingChange;
@@ -193,6 +226,7 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
 
   @override
   void dispose() {
+    _resetStatus?.cancel();
     _debounceTimer?.cancel();
     _debounceTimer = null;
     _hasPendingChange = false;

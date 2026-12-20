@@ -61,9 +61,12 @@ void main() {
       if (r.url.path == '/api/health') return http.Response(_health, 200);
       if (r.method == 'GET' && r.url.path == _countersPath) {
         return http.Response(_serverCounters, 200,
-            headers: {'content-type': 'application/json'});
+            headers: {'content-type': 'application/json', 'etag': '"counters-v1"'});
       }
       if (r.method == 'PUT') {
+        if (r.method == 'PUT' && r.url.path == _countersPath) {
+          expect(r.headers['if-match'], '"counters-v1"');
+        }
         puts[r.url.path] = r.body;
         return http.Response('{"success":true}', 200);
       }
