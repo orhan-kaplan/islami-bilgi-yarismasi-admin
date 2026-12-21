@@ -512,7 +512,7 @@ Map<String, _SubcategoryMeta> _streakMetaFrom(FeedbackContentState state) {
     for (final k in keys)
       k: _SubcategoryMeta(
         '$k-day streak',
-        'Shown after opening the app $k days in a row (streak ≥ $k).',
+        'Animation shown when the daily level goal is reached on day $k of a streak.',
       ),
   };
 }

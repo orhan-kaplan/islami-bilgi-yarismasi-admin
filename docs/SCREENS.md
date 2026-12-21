@@ -316,13 +316,11 @@ Simgeler, sesler ve bazı görseller (ör. `images/seed/profile_icon_seed.webp`)
 
 **Lottie Tab (`lottie_tab.dart`):**
 - İki bölüm: Root level (`lottie/`) ve Feedback (`lottie/feedback/`)
-- Canlı animasyon önizleme kartları (`Lottie.network()`)
+- `SliverGrid.builder` canlı önizleme kartlarını kaydırdıkça oluşturur. `cacheExtent: 0` ile ilerideki satırlar önceden oynatılmaz.
 - Kart tıklama → büyük önizleme dialogu (Replace/Delete)
 - Upload öncesi Lottie yapı doğrulama (v, layers, w, h alanları)
-- Delete referans kontrolü Images Tab'dan farklı: `contentStateProvider` yerine
-  `feedbackContentProvider` (feedback mesajlarının `lottieAsset` alanı) ve
-  `gameConfigProvider` (lottie slotları) taranır — quiz içeriği Lottie'ye
-  referans vermez
+- Delete önce `feedbackContentProvider` ve `gameConfigProvider` içindeki referansları denetler. Referans varsa silme engellenir.
+- Ardından her iki klasörde de `confirmAssetDelete(requireCodeCheck: true)` mobil kodu denetler. Kodda kullanım bulunursa veya sorgu başarısız olursa **Cannot Delete** açılır. Yalnızca kontrol başarılıysa ve referans yoksa silme onayı istenir.
 
 **Icons Tab (`icons_tab.dart`):**
 - İkon grid (thumbnail, dosya adı, Replace/Delete)
@@ -361,8 +359,9 @@ Scaffold
 - Telefon mockup çerçevesi içinde feedback mesajının mobil görünümü
 - Ekran bağlamı kategoriye göre **otomatik** belirlenir (tab seçimi yok):
   - quiz, speed_quiz → QuizResultPreview
-  - time, comeback, streak → DashboardPreview
+  - time, comeback, streak → DashboardPreview. Comeback ve Streak için seçilen animasyon `shouldRepeat` ayarıyla oynar. Yol boşsa, yükleme başarısızsa veya hareket azaltılmışsa emoji gösterilir.
   - learned → LearnedQuizResultPreview
+- Streak açıklamasındaki gün, mobilde günlük bölüm hedefinin karşılandığı seri günüyle tam eşleşmelidir. Örneğin 7. günün animasyonu 8. gün gösterilmez.
 - "Test on device" butonu: Asset sunucu bağlıysa aktif, preview'ı emülatöre gönderir
 - Sunucu kontrol edilirken buton "Checking server…" gösterir; bağlı değilse uyarı banner'ı çıkar ve tooltip nedeni söyler
 

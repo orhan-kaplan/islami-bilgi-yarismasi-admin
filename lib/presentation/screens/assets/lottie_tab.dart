@@ -13,6 +13,7 @@ import '../../providers/connectivity_providers.dart';
 import '../../providers/feedback_content_providers.dart';
 import '../../providers/game_config_providers.dart';
 import '../../../core/constants/asset_server_config.dart';
+import 'asset_delete_guard.dart';
 import 'asset_error_view.dart';
 
 /// Lottie tab for the Assets screen.
@@ -37,9 +38,9 @@ class _LottieTabState extends ConsumerState<LottieTab>
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _invalidateAndRefresh() {
@@ -71,8 +72,7 @@ class _LottieTabState extends ConsumerState<LottieTab>
               OfflineTooltip(
                 isConnected: isConnected,
                 child: FilledButton.icon(
-                  onPressed:
-                      isConnected ? () => _addNewLottie('lottie') : null,
+                  onPressed: isConnected ? () => _addNewLottie('lottie') : null,
                   icon: const Icon(Icons.add),
                   label: const Text('Add New Lottie'),
                 ),
@@ -82,13 +82,14 @@ class _LottieTabState extends ConsumerState<LottieTab>
         ),
         const Divider(height: 1),
         Expanded(
-          child: SingleChildScrollView(
+          child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+            child: CustomScrollView(
+              // A preloaded row also starts playing its animations.
+              cacheExtent: 0,
+              slivers: [
                 // Root Level section
-                _buildSection(
+                ..._buildSection(
                   context,
                   title: 'Root Level',
                   subtitle: 'lottie/',
@@ -96,9 +97,9 @@ class _LottieTabState extends ConsumerState<LottieTab>
                   directory: 'lottie',
                   isConnected: isConnected,
                 ),
-                const SizedBox(height: 24),
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
                 // Feedback section
-                _buildSection(
+                ..._buildSection(
                   context,
                   title: 'Feedback',
                   subtitle: 'lottie/feedback/',
@@ -114,7 +115,7 @@ class _LottieTabState extends ConsumerState<LottieTab>
     );
   }
 
-  Widget _buildSection(
+  List<Widget> _buildSection(
     BuildContext context, {
     required String title,
     required String subtitle,
@@ -122,60 +123,73 @@ class _LottieTabState extends ConsumerState<LottieTab>
     required String directory,
     required bool isConnected,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(width: 8),
-            Text(
-              subtitle,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-            ),
-            const Spacer(),
-            if (directory == 'lottie/feedback')
-              OfflineTooltip(
-                isConnected: isConnected,
-                child: TextButton.icon(
-                  onPressed:
-                      isConnected ? () => _addNewLottie(directory) : null,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Add to Feedback'),
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: [
+              Text(title, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(width: 8),
+              Text(
+                subtitle,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.outline,
                 ),
               ),
-          ],
+              const Spacer(),
+              if (directory == 'lottie/feedback')
+                OfflineTooltip(
+                  isConnected: isConnected,
+                  child: TextButton.icon(
+                    onPressed: isConnected
+                        ? () => _addNewLottie(directory)
+                        : null,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add to Feedback'),
+                  ),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
-        asyncValue.when(
-          data: (entries) {
-            final files =
-                entries.where((e) => e.type == 'file').toList();
-            if (files.isEmpty) {
-              return const Padding(
+      ),
+      asyncValue.when(
+        data: (entries) {
+          final files = entries.where((e) => e.type == 'file').toList();
+          if (files.isEmpty) {
+            return const SliverToBoxAdapter(
+              child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Center(child: Text('No Lottie files found')),
-              );
-            }
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: files.map((entry) {
-                return _LottieCard(
-                  entry: entry,
-                  cacheBuster: _cacheBuster,
-                  onTap: () => _showPreviewDialog(entry),
-                );
-              }).toList(),
+              ),
             );
-          },
-          loading: () => const Padding(
+          }
+          return SliverGrid.builder(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 192,
+              mainAxisExtent: 200,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+            ),
+            itemCount: files.length,
+            itemBuilder: (context, index) {
+              final entry = files[index];
+              return _LottieCard(
+                entry: entry,
+                cacheBuster: _cacheBuster,
+                onTap: () => _showPreviewDialog(entry),
+              );
+            },
+          );
+        },
+        loading: () => const SliverToBoxAdapter(
+          child: Padding(
             padding: EdgeInsets.symmetric(vertical: 24),
             child: Center(child: CircularProgressIndicator()),
           ),
-          error: (error, _) => Padding(
+        ),
+        error: (error, _) => SliverToBoxAdapter(
+          child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
             child: AssetErrorView(
               error: error,
@@ -183,14 +197,16 @@ class _LottieTabState extends ConsumerState<LottieTab>
             ),
           ),
         ),
-      ],
-    );
+      ),
+    ];
   }
 
   Future<void> _showPreviewDialog(FileEntry entry) async {
     if (!mounted) return;
-    final url =
-        AssetServerConfig.fileUrl(entry.path, cacheBuster: _cacheBuster);
+    final url = AssetServerConfig.fileUrl(
+      entry.path,
+      cacheBuster: _cacheBuster,
+    );
 
     await showDialog<void>(
       context: context,
@@ -202,9 +218,8 @@ class _LottieTabState extends ConsumerState<LottieTab>
           child: Lottie.network(
             url,
             fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => const Center(
-              child: Icon(Icons.error_outline, size: 64),
-            ),
+            errorBuilder: (context, error, stackTrace) =>
+                const Center(child: Icon(Icons.error_outline, size: 64)),
           ),
         ),
         actions: [
@@ -304,8 +319,6 @@ class _LottieTabState extends ConsumerState<LottieTab>
   Future<void> _deleteLottie(FileEntry entry) async {
     if (!mounted) return;
 
-    // Feedback mesajları ve game_config slotları bu dosyayı adıyla çağırıyor;
-    // silinirse uygulama çalışırken eksik animasyonla patlar.
     final references = AssetReferenceDetector.findLottieReferences(
       ref.read(feedbackContentProvider),
       ref.read(gameConfigProvider),
@@ -341,28 +354,16 @@ class _LottieTabState extends ConsumerState<LottieTab>
       return;
     }
 
-    if (!mounted) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Lottie Animation'),
-        content: Text('Are you sure you want to delete ${entry.name}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
     final client = ref.read(assetServerClientProvider);
+    final confirmed = await confirmAssetDelete(
+      context: context,
+      client: client,
+      entry: entry,
+      title: 'Delete Lottie Animation',
+      requireCodeCheck: true,
+    );
+    if (!confirmed || !mounted) return;
+
     try {
       await client.deleteFile(entry.path);
       if (mounted) {
@@ -438,42 +439,36 @@ class _LottieCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 180,
-      height: 200,
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: Lottie.network(
-                    _animationUrl,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) =>
-                        const Center(
-                      child: Icon(Icons.animation_outlined, size: 48),
-                    ),
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: Lottie.network(
+                  _animationUrl,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) => const Center(
+                    child: Icon(Icons.animation_outlined, size: 48),
                   ),
                 ),
               ),
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Text(
-                  entry.name,
-                  style: Theme.of(context).textTheme.bodySmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Text(
+                entry.name,
+                style: Theme.of(context).textTheme.bodySmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

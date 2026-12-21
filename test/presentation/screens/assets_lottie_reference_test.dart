@@ -20,12 +20,20 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/feedback_content_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/game_config_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/assets/assets_screen.dart';
+import 'package:islami_bilgi_yarismasi_admin/presentation/screens/assets/lottie_tab.dart';
 
 void main() {
   const rootEntries = [
     {
       'name': 'Confetti.json',
       'path': 'lottie/Confetti.json',
+      'size': 1024,
+      'type': 'file',
+      'modified': null,
+    },
+    {
+      'name': 'moment_wrong_1.json',
+      'path': 'lottie/moment_wrong_1.json',
       'size': 1024,
       'type': 'file',
       'modified': null,
@@ -97,6 +105,8 @@ void main() {
   MockClient createMockClient({
     required List<String> deleteLog,
     bool failWrites = false,
+    bool failLookup = false,
+    List<Map<String, Object?>> rootFiles = rootEntries,
   }) {
     return MockClient((request) async {
       final path = request.url.path;
@@ -107,8 +117,20 @@ void main() {
         deleteLog.add(path);
         return http.Response(jsonEncode({'success': true}), 200);
       }
+      if (path.startsWith('/api/code-references/lottie/')) {
+        if (failLookup) return http.Response('Unavailable', 503);
+        return http.Response(
+          jsonEncode({
+            'references': [
+              if (path.endsWith('/moment_wrong_1.json'))
+                {'file': 'lib/core/moments.dart', 'line': 17},
+            ],
+          }),
+          200,
+        );
+      }
       if (path == '/api/list/lottie') {
-        return http.Response(jsonEncode(rootEntries), 200);
+        return http.Response(jsonEncode(rootFiles), 200);
       }
       if (path == '/api/list/lottie/feedback') {
         return http.Response(jsonEncode(feedbackEntries), 200);
@@ -136,6 +158,35 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a large Lottie gallery builds distant cards only on scroll',
+      (tester) async {
+    final files = List.generate(110, (index) {
+      final name = 'moment_${100 + index}.json';
+      return {...rootEntries.first, 'name': name, 'path': 'lottie/$name'};
+    });
+    await tester.pumpWidget(
+      createTestWidget(createMockClient(deleteLog: [], rootFiles: files)),
+    );
+    await openLottieTab(tester);
+
+    expect(find.text('moment_100.json'), findsOneWidget);
+    final lastCard = find.text('moment_209.json');
+    expect(lastCard, findsNothing);
+
+    await tester.scrollUntilVisible(
+      lastCard,
+      350,
+      scrollable: find.descendant(
+        of: find.byType(LottieTab),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(lastCard);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AlertDialog, 'moment_209.json'), findsOneWidget);
+  });
 
   group('Lottie delete guard', () {
     testWidgets('a lottie used by a feedback message cannot be deleted',
@@ -178,6 +229,35 @@ void main() {
       expect(find.textContaining('confetti'), findsOneWidget);
       expect(deleteLog, isEmpty);
     });
+
+    for (final failLookup in [false, true]) {
+      final reason = failLookup
+          ? 'code reference lookup fails'
+          : 'only mobile code references it';
+      testWidgets('a moment animation cannot be deleted when $reason', (
+        tester,
+      ) async {
+        final deleteLog = <String>[];
+        await tester.pumpWidget(
+          createTestWidget(
+            createMockClient(deleteLog: deleteLog, failLookup: failLookup),
+          ),
+        );
+        await openLottieTab(tester);
+
+        await tapDeleteInPreview(tester, 'moment_wrong_1.json');
+
+        expect(find.text('Cannot Delete'), findsOneWidget);
+        if (!failLookup) {
+          expect(
+            find.textContaining('lib/core/moments.dart:17'),
+            findsOneWidget,
+          );
+        }
+        expect(find.widgetWithText(FilledButton, 'Delete'), findsNothing);
+        expect(deleteLog, isEmpty);
+      });
+    }
 
     testWidgets('an unreferenced lottie is still deletable after confirming',
         (tester) async {

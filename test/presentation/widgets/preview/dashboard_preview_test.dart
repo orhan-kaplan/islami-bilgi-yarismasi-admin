@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:islami_bilgi_yarismasi_admin/core/constants/asset_server_config.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/feedback_models.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/widgets/preview/dashboard_preview.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/widgets/preview/phone_mockup_frame.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/widgets/preview/preview_tokens.dart';
+import 'package:lottie/lottie.dart';
 
 void main() {
   /// Wraps [DashboardPreview] in a minimal [MaterialApp] for testing.
@@ -127,6 +129,67 @@ void main() {
       expect(chipWidget.style?.color, PreviewTokens.goldEnd);
     });
   });
+
+  for (final category in ['comeback', 'streak']) {
+    testWidgets('$category uses the message emoji when motion is reduced',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      const message = FeedbackMessageModel(
+        title: 'Hoş geldin',
+        message: 'Tebrikler!',
+        emoji: '🌟',
+        lottieAsset: 'feedback/masallah.json',
+      );
+
+      await tester.pumpWidget(createTestWidget(
+        message: message,
+        category: category,
+      ));
+
+      expect(find.byType(LottieBuilder), findsNothing);
+      expect(find.text(message.emoji), findsOneWidget);
+    });
+
+    testWidgets(
+      '$category previews the configured animation and repeat setting, '
+      'falling back to the message emoji on error',
+      (tester) async {
+        for (final repeat in [false, true]) {
+          final asset = 'feedback/$category $repeat.json';
+          final message = FeedbackMessageModel(
+            title: 'Hoş geldin',
+            message: 'Tebrikler!',
+            emoji: '🌟',
+            lottieAsset: asset,
+            shouldRepeat: repeat,
+          );
+          await tester.pumpWidget(
+            createTestWidget(
+              message: message,
+              category: category,
+              subcategory: category == 'streak' ? '30' : null,
+            ),
+          );
+
+          final animation = find.byType(LottieBuilder);
+          expect(animation, findsOneWidget);
+          final builder = tester.widget<LottieBuilder>(animation);
+          expect(
+            (builder.lottie as NetworkLottie).url,
+            AssetServerConfig.fileUrl('lottie/$asset'),
+          );
+          expect(builder.repeat, repeat);
+
+          // Flutter's test HTTP client rejects the asset request.
+          await tester.pumpAndSettle();
+          expect(find.text(message.emoji), findsOneWidget);
+          expect(find.text(message.title), findsOneWidget);
+        }
+      },
+    );
+  }
 
   group('DashboardPreview — comeback kategorisi render doğrulaması', () {
     /// Validates: Gereksinimler 3.4

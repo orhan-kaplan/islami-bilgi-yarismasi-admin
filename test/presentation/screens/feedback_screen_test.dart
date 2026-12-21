@@ -117,6 +117,26 @@ void main() {
       expect(find.text('Hoş Geldin!'), findsOneWidget);
     });
 
+    testWidgets('streak hints tie the daily level goal to each exact milestone',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(createTestWidget(createLoadedState()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Streak'));
+      await tester.pumpAndSettle();
+
+      for (final day in [3, 7, 30]) {
+        expect(find.text('$day-day streak'), findsOneWidget);
+        expect(
+          find.text('Animation shown when the daily level goal is reached '
+              'on day $day of a streak.'),
+          findsOneWidget,
+        );
+      }
+    });
+
     testWidgets('tab switching shows correct category content - Titles tab',
         (tester) async {
       final state = createLoadedState().copyWith(

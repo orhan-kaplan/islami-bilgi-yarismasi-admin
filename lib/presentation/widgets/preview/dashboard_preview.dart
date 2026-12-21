@@ -1,17 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 
+import '../../../core/constants/asset_server_config.dart';
 import '../../../data/models/feedback_models.dart';
 import 'preview_tokens.dart';
 
-/// Dashboard selamlama önizlemesi.
-///
-/// Mobil uygulamadaki `dashboard_header.dart` ve `dashboard_actions.dart`
-/// widget'larının adapte edilmiş versiyonu.
-///
-/// Kategoriye göre farklı render:
-/// - **time:** DashboardTopRow — "Esselamü Aleyküm," + title + " Ahmet"
-/// - **comeback:** AlertDialog — koyu yeşil, emoji, başlık, mesaj, buton
-/// - **streak:** Bento grid streak kartı — alev ikonu + sayı
+/// Previews dashboard greetings, comeback dialogs and streak cards.
 class DashboardPreview extends StatelessWidget {
   const DashboardPreview({
     super.key,
@@ -42,7 +36,7 @@ class DashboardPreview extends StatelessWidget {
           _buildDashboardTopRow(),
           const SizedBox(height: 16),
           // Category-specific content
-          Expanded(child: _buildCategoryContent()),
+          Expanded(child: _buildCategoryContent(context)),
         ],
       ),
     );
@@ -153,16 +147,44 @@ class DashboardPreview extends StatelessWidget {
     );
   }
 
-  Widget _buildCategoryContent() {
+  Widget _buildCategoryContent(BuildContext context) {
     switch (category) {
       case 'comeback':
         return _buildComebackDialog();
       case 'streak':
-        return _buildStreakCard();
+        return _buildStreakCard(context);
       case 'time':
       default:
         return _buildPlaceholderBlocks();
     }
+  }
+
+  Widget _buildArtwork(
+    BuildContext context, {
+    required String defaultEmoji,
+    required double emojiSize,
+    required double animationSize,
+  }) {
+    final fallback = Text(
+      message.emoji.isNotEmpty ? message.emoji : defaultEmoji,
+      style: TextStyle(fontSize: emojiSize),
+    );
+    final asset = message.lottieAsset;
+    if (asset == null ||
+        asset.isEmpty ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return fallback;
+    }
+
+    return SizedBox.square(
+      dimension: animationSize,
+      child: Lottie.network(
+        AssetServerConfig.fileUrl('lottie/$asset'),
+        fit: BoxFit.contain,
+        repeat: message.shouldRepeat,
+        errorBuilder: (_, _, _) => Center(child: fallback),
+      ),
+    );
   }
 
   /// Comeback kategorisi: AlertDialog stili.
@@ -177,14 +199,14 @@ class DashboardPreview extends StatelessWidget {
         return SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Center(child: _buildComebackCard()),
+            child: Center(child: _buildComebackCard(context)),
           ),
         );
       },
     );
   }
 
-  Widget _buildComebackCard() {
+  Widget _buildComebackCard(BuildContext context) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.all(24),
@@ -199,10 +221,11 @@ class DashboardPreview extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Emoji
-          Text(
-            message.emoji.isNotEmpty ? message.emoji : '👋',
-            style: const TextStyle(fontSize: 48),
+          _buildArtwork(
+            context,
+            defaultEmoji: '👋',
+            emojiSize: 48,
+            animationSize: 96,
           ),
           const SizedBox(height: 16),
           // Title
@@ -298,7 +321,7 @@ class DashboardPreview extends StatelessWidget {
   /// Uzun başlık/mesaj metni sabit 693px çerçeveyi aşabilir. `Spacer()`
   /// kaydırılabilir bir eksende çalışamadığından sabit boşlukla
   /// değiştirildi ve tüm içerik SingleChildScrollView ile sarıldı.
-  Widget _buildStreakCard() {
+  Widget _buildStreakCard(BuildContext context) {
     return SingleChildScrollView(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -316,9 +339,11 @@ class DashboardPreview extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    message.emoji.isNotEmpty ? message.emoji : '🔥',
-                    style: const TextStyle(fontSize: 36),
+                  _buildArtwork(
+                    context,
+                    defaultEmoji: '🔥',
+                    emojiSize: 36,
+                    animationSize: 56,
                   ),
                   const SizedBox(width: 12),
                   Text(
