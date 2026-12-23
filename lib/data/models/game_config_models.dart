@@ -666,11 +666,11 @@ class CopyGameConfig {
   static const defaults = CopyGameConfig(
     dashboardGreeting: 'Esselamü Aleyküm,',
     onboardingGreeting: 'Esselamü Aleyküm',
-    onboardingSubtitle: "İlim Yolculuğu'na Hoş Geldin",
+    onboardingSubtitle: 'İlk adımı attın',
     onboardingBody:
         "Siyer-i Nebi'yi öğrenmek, Efendimiz'in\u00a0(s.a.v) izinden gitmek için ilk adımı attın.",
     onboardingNamePrompt: 'Sana nasıl hitap edelim?',
-    onboardingNameHint: 'Adın veya Takma Adın...',
+    onboardingNameHint: 'Adını yaz',
     defaultName: 'İlim Yolcusu',
     onboardingEmptyNameHint:
         "Boş bırakırsan 'İlim Yolcusu' olarak kaydedeceğiz",
