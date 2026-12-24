@@ -303,7 +303,14 @@ void main() {
 
     test('names an uncovered range', () {
       expect(warnings({'morning': (null, 600)}), [
-        'No slot covers 10:00 – 11:00. The app uses "teheccud" there.',
+        'No slot covers 10:00 – 11:00. The app uses "morning" there.',
+      ]);
+    });
+
+    test('a gap goes to the first of two slots that ended together', () {
+      expect(warnings({'seher': (null, 600), 'morning': (null, 600)}), [
+        '07:00 – 10:00 is in "seher" and "morning". The app uses "seher".',
+        'No slot covers 10:00 – 11:00. The app uses "seher" there.',
       ]);
     });
 
@@ -315,7 +322,7 @@ void main() {
 
     test('reports a gap across midnight as one range', () {
       expect(warnings({'evening': (null, 1410), 'night': (30, 120)}), [
-        'No slot covers 23:30 – 00:30. The app uses "teheccud" there.',
+        'No slot covers 23:30 – 00:30. The app uses "evening" there.',
       ]);
     });
 
@@ -327,14 +334,14 @@ void main() {
 
     test('a gap ending at midnight ends at 00:00', () {
       expect(warnings({'night': (0, 120)}), [
-        'No slot covers 23:00 – 00:00. The app uses "teheccud" there.',
+        'No slot covers 23:00 – 00:00. The app uses "evening" there.',
       ]);
     });
 
     test('lists every range in clock order', () {
       expect(warnings({'seher': (null, 450), 'noon': (720, null)}), [
         '07:00 – 07:30 is in "seher" and "morning". The app uses "seher".',
-        'No slot covers 11:00 – 12:00. The app uses "teheccud" there.',
+        'No slot covers 11:00 – 12:00. The app uses "morning" there.',
       ]);
     });
 

@@ -171,7 +171,7 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
         readDocument('data/rewards.json'),
         readDocument('data/hadiths.json'),
         loadIdCounters(),
-        client.listDirectory('data/content'),
+        client.listContentFiles(),
       ]);
 
       final series = parser.parseSeries(coreResults[0] as String);
@@ -179,17 +179,13 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
       final rewards = parser.parseRewards(coreResults[2] as String);
       final hadiths = parser.parseHadiths(coreResults[3] as String);
       final idCounters = coreResults[4] as IdCounters;
-      final contentEntries = coreResults[5] as List<FileEntry>;
+      final contentNames = coreResults[5] as List<String>;
 
       // 3. Fetch all content files in parallel while preserving directory order.
-      final jsonEntries = contentEntries
-          .where((e) => e.type == 'file' && e.name.endsWith('.json'))
-          .toList();
       final parsedEntries = await Future.wait(
-        jsonEntries.map((entry) async {
-          final contentJson =
-              await readDocument('data/content/${entry.name}');
-          return MapEntry(entry.name, parser.parseContentFile(contentJson));
+        contentNames.map((name) async {
+          final contentJson = await readDocument('data/content/$name');
+          return MapEntry(name, parser.parseContentFile(contentJson));
         }),
       );
       final contentFiles = <String, dynamic>{

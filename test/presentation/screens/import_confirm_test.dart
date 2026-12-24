@@ -27,6 +27,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/dashboard_pr
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/dashboard/dashboard_screen.dart';
 
+import '../../helpers/file_versions.dart';
+
 /// Sidecar validation'ı devreden çıkarıp testi export sonrası davranışa
 /// odaklar; ERROR gating'in kendisi zaten zip_exporter testlerinde.
 class _SucceedingExporter extends ZipExporter {
@@ -145,6 +147,7 @@ void main() {
   }) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        replaceableFiles,
         ...extraOverrides,
         isServerConnectedProvider.overrideWithValue(connected),
         // Connectivity notifier gerçek health polling'i başlatıyor; mock

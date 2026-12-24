@@ -9,7 +9,8 @@ import 'package:http/testing.dart';
 /// * GET returns the body and a strong ETag (404 when absent),
 /// * PUT / DELETE honour `If-Match` (412 on mismatch or absent file),
 /// * POST creates and answers 409 when the file exists,
-/// * `/api/list/<dir>` lists the files directly inside `<dir>`.
+/// * `/api/list/<dir>` lists the files directly inside `<dir>` (404 when
+///   there are none: only files are stored, so the directory is missing).
 ///
 /// Several tabs share one instance, which is what makes races observable.
 class FakeAssetServer {
@@ -63,6 +64,9 @@ class FakeAssetServer {
               'type': 'file',
             },
       ];
+      if (entries.isEmpty) {
+        return http.Response('{"error":"Directory not found: $dir"}', 404);
+      }
       return http.Response(jsonEncode(entries), 200);
     }
     if (!path.startsWith('/api/files/')) {

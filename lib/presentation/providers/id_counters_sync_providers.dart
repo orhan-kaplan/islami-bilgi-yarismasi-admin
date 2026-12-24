@@ -224,14 +224,18 @@ class ServerIdCountersSync {
   }
 
   /// Reserves the ids this session issued while disconnected, and gives new
-  /// ones to those the server had already used. Returns how many items were
-  /// renumbered. Run it before the work is saved.
+  /// ones to those the server had already used. Run it before the work is
+  /// saved.
+  ///
+  /// `moved` is the number of renumbered items. `stale` means older snapshots
+  /// must be dropped: even an item that was deleted or undone still carries
+  /// an id there that belongs to something else on the server.
   ///
   /// Throws like [reserveIds]; nothing is renumbered then.
-  Future<int> settleLocalIds() {
+  Future<({int moved, bool stale})> settleLocalIds() {
     final notifier = _ref.read(contentStateProvider.notifier);
     return _serialized(() async {
-      if (!notifier.hasLocalIds) return 0;
+      if (!notifier.hasLocalIds) return (moved: 0, stale: false);
       final unread = await _unreadIds();
       for (var attempt = 0; attempt < _maxWriteAttempts; attempt++) {
         await _mergeOrThrow(force: true);
@@ -239,7 +243,10 @@ class ServerIdCountersSync {
         if (!await _tryWrite(_ref.read(contentStateProvider).idCounters)) {
           continue;
         }
-        return notifier.settleLocalIds(moves);
+        return (
+          moved: notifier.settleLocalIds(moves),
+          stale: moves.values.any((ids) => ids.isNotEmpty),
+        );
       }
       throw _busy();
     });
@@ -270,10 +277,7 @@ class ServerIdCountersSync {
       }
     }
 
-    final names = [
-      for (final entry in await client.listDirectory('data/content'))
-        if (entry.type == 'file' && entry.name.endsWith('.json')) entry.name,
-    ];
+    final names = await client.listContentFiles();
     final (series, books, levels) = await (
       read('data/series.json', parser.parseSeries),
       read('data/books.json', parser.parseBooks),

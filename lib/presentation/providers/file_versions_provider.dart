@@ -107,6 +107,8 @@ class FileVersions {
       if (e.statusCode == 412) _replaceable.remove(path);
       if (replace || e.statusCode != 409) rethrow;
       _taken.add(path);
+      // An import agreed to a free path, not to this file.
+      _replaceable.remove(path);
       throw AssetServerException(
         409,
         'The server already has this file and this tab never loaded it. '

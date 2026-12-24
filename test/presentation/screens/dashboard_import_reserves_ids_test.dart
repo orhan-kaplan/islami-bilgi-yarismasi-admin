@@ -23,6 +23,7 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/id_counters_
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/dashboard/dashboard_screen.dart';
 
 import '../../helpers/fake_asset_server.dart';
+import '../../helpers/file_versions.dart';
 
 // Re-review item 5: ids given to id-less questions by an import while
 // connected must be reserved on the server, so a second tab that reserves
@@ -108,6 +109,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        replaceableFiles,
         assetServerClientProvider
             .overrideWithValue(AssetServerClient(client: server.client)),
         isServerConnectedProvider.overrideWithValue(true),

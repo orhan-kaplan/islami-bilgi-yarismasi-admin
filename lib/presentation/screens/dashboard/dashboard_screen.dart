@@ -687,11 +687,26 @@ class DashboardScreen extends ConsumerWidget {
       return;
     }
 
+    final importedPaths = [
+      for (final name in ['series', 'books', 'rewards', 'hadiths'])
+        if (providedFiles.contains('$name.json')) 'data/$name.json',
+      for (final name in importedState.contentFiles.keys) 'data/content/$name',
+    ];
+    final versions = ref.read(fileVersionsProvider);
+    final unread = [
+      ...importedPaths,
+      if (importedFeedback != null) 'data/feedback.json',
+      if (importedGameConfig != null) 'data/game_config.json',
+    ].where(versions.mayHideUnread).toList();
+
     // Import mevcut state'i ezer ve undo yığınını da temizler — kaydedilmemiş
-    // değişiklik varken bu geri alınamaz, o yüzden önce onay iste.
-    if (ref.read(hasUnsavedWorkProvider)) {
+    // değişiklik varken bu geri alınamaz, o yüzden önce onay iste. The same
+    // goes for server files this tab never read: the import replaces them.
+    final unsaved = ref.read(hasUnsavedWorkProvider);
+    if (unsaved || unread.isNotEmpty) {
       if (!context.mounted) return;
-      final proceed = await _confirmOverwrite(context);
+      final proceed =
+          await _confirmOverwrite(context, unsaved: unsaved, unread: unread);
       if (!proceed) return;
     }
 
@@ -736,7 +751,6 @@ class DashboardScreen extends ConsumerWidget {
       ref.read(autoLoadProvider.notifier).markSessionLoaded();
     }
 
-    final versions = ref.read(fileVersionsProvider);
     if (importedFeedback != null) {
       versions.allowReplace('data/feedback.json');
       ref.read(feedbackLoadProvider.notifier).markLoaded();
@@ -757,11 +771,9 @@ class DashboardScreen extends ConsumerWidget {
     }
     ref.read(historyProvider.notifier).clear();
     ref.read(recentEditsProvider.notifier).clear();
-    ref.read(autoSaveControllerProvider.notifier).queueAllFiles(imported: [
-      for (final name in ['series', 'books', 'rewards', 'hadiths'])
-        if (providedFiles.contains('$name.json')) 'data/$name.json',
-      for (final name in importedState.contentFiles.keys) 'data/content/$name',
-    ]);
+    ref
+        .read(autoSaveControllerProvider.notifier)
+        .queueAllFiles(imported: importedPaths);
 
     if (!context.mounted) return;
 
@@ -785,16 +797,30 @@ class DashboardScreen extends ConsumerWidget {
     return 'Imported $label — undo history cleared';
   }
 
-  /// Kaydedilmemiş değişiklikler üzerine yazmadan önce onay ister.
-  Future<bool> _confirmOverwrite(BuildContext context) async {
+  /// Kaydedilmemiş değişiklikler veya bu sekmenin hiç okumadığı sunucu
+  /// dosyaları ([unread]) üzerine yazmadan önce onay ister.
+  Future<bool> _confirmOverwrite(
+    BuildContext context, {
+    required bool unsaved,
+    required List<String> unread,
+  }) async {
     final proceed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Discard Unsaved Changes?'),
-        content: const Text(
-          'You have unsaved changes. Importing replaces them with the '
-          'selected files and clears the undo history — this cannot be '
-          'undone.',
+        title: Text(unsaved
+            ? 'Discard Unsaved Changes?'
+            : 'Replace Server Files?'),
+        content: SingleChildScrollView(
+          child: Text([
+            if (unsaved)
+              'You have unsaved changes. Importing replaces them with the '
+                  'selected files and clears the undo history — this cannot '
+                  'be undone.',
+            if (unread.isNotEmpty)
+              'This tab never loaded these files from the server. If they '
+                  'exist there, the import replaces them completely:\n'
+                  '${unread.map((path) => '• $path').join('\n')}',
+          ].join('\n\n')),
         ),
         actions: [
           TextButton(

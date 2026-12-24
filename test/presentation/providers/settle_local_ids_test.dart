@@ -83,8 +83,8 @@ void main() {
     return tab;
   }
 
-  Future<int> settle(ProviderContainer tab) =>
-      tab.read(serverIdCountersSyncProvider).settleLocalIds();
+  Future<int> settle(ProviderContainer tab) async =>
+      (await tab.read(serverIdCountersSyncProvider).settleLocalIds()).moved;
 
   void expectConsistent(
       ContentState s, int series, int book, int level, int question) {
@@ -129,6 +129,17 @@ void main() {
     _createAll(tab);
     expect(await settle(tab), 3);
     expectConsistent(tab.read(contentStateProvider), 2, 2, 8, 1);
+  });
+
+  test('a server without a content folder has no ids there', () async {
+    final server = FakeAssetServer()..seed(_counters, '{"last_series_id":4}');
+    final client = AssetServerClient(client: server.client);
+    await expectLater(client.listDirectory('data/content'),
+        throwsA(isA<AssetServerException>()), reason: 'as the real server');
+    final tab = open(server);
+    _createAll(tab);
+    expect(await settle(tab), 1);
+    expect(tab.read(contentStateProvider).series.single.id, 5);
   });
 
   test('keeps ids the server has not used and records them', () async {
@@ -237,6 +248,27 @@ void main() {
       await versions.write(client, path, bytes);
       expect(server.files[path], '[]');
       expect(versions.mayHideUnread(path), isFalse);
+    });
+
+    test('an import that lost the path to another tab must be asked about',
+        () async {
+      final server = FakeAssetServer();
+      final client = AssetServerClient(client: server.client);
+      for (final (path, versions) in [
+        (firstContent, FileVersions()..replaceCatalog({})),
+        ('data/feedback.json', FileVersions()..missing('data/feedback.json')),
+      ]) {
+        server.seed(path, '"theirs"');
+        versions.allowReplace(path);
+        for (var i = 0; i < 2; i++) {
+          await expectLater(
+              versions.write(client, path, bytes),
+              throwsA(isA<AssetServerException>()
+                  .having((e) => e.statusCode, 'status', 409)));
+          expect(versions.mayHideUnread(path), isTrue);
+        }
+        expect(server.files[path], '"theirs"');
+      }
     });
 
     test('a free path taken by another tab can be asked about', () async {

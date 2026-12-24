@@ -3,6 +3,7 @@
 @TestOn('chrome')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
@@ -323,6 +324,126 @@ void main() {
         findsOneWidget);
     expect(server.writes, isEmpty);
     expect(tab.read(contentStateProvider).series.single.id, 1);
+    await close(tester);
+  });
+
+  Future<void> undoOrRedo(WidgetTester tester, {bool redo = false}) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    if (redo) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    if (redo) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+  }
+
+  for (final redo in [false, true]) {
+    testWidgets(
+        'an id the server used does not return through '
+        '${redo ? 'redo' : 'undo'} after the save', (tester) async {
+      up = true;
+      final tab = await open(tester);
+      expect(tab.read(autoLoadProvider), AutoLoadStatus.loaded);
+      up = false;
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+
+      final content = tab.read(contentStateProvider.notifier);
+      void remember() => tab
+          .read(historyProvider.notifier)
+          .pushState(tab.read(contentStateProvider));
+      List<int> ids() =>
+          [for (final s in tab.read(contentStateProvider).series) s.id];
+      remember();
+      addSeries(tab);
+      expect(ids(), [1, 5]);
+      if (redo) {
+        await undoOrRedo(tester);
+        expect(tab.read(canRedoProvider), isTrue);
+      } else {
+        remember();
+        content.deleteSeries(5);
+      }
+      expect(ids(), [1]);
+
+      // Meanwhile another tab issued id 5.
+      server.seed(_counters, '{"last_series_id":5}');
+      await reconnect(tester);
+      await tap(tester, 'Save to Server');
+      await undoOrRedo(tester, redo: redo);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(ids(), [1]);
+      expect(values(_series, 'id'), [1]);
+      await close(tester);
+    });
+  }
+
+  testWidgets('an import into a tab whose load failed asks first',
+      (tester) async {
+    server.seed('data/content/book_1.json', '{broken');
+    up = true;
+    final tab = await open(tester);
+    expect(tab.read(autoLoadProvider), AutoLoadStatus.failed);
+    FilePicker.platform =
+        _FakePicker('hadiths.json', '[{"text":"Imported","source":"S"}]');
+    Future<void> import(String answer) async {
+      final button = find.widgetWithText(FilledButton, 'Import').first;
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Replace Server Files?'), findsOneWidget);
+      expect(find.textContaining(_hadiths), findsOneWidget);
+      await tester.tap(find.descendant(
+          of: find.byType(AlertDialog), matching: find.text(answer)));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    }
+
+    await import('Cancel');
+    expect(tab.read(contentStateProvider).hadiths, isEmpty);
+    expect(server.writes, isEmpty);
+    await import('Import');
+    expect(values(_hadiths, 'text'), ['Imported']);
+    await close(tester);
+  });
+
+  testWidgets('a second Ctrl+S during the check does not blame the content',
+      (tester) async {
+    final tab = await open(tester);
+    await addHadith(tester);
+    await reconnect(tester);
+    await tap(tester, 'Dismiss');
+    final release = Completer<void>();
+    server.intercept = (r) async {
+      if (r.url.path.endsWith(_hadiths)) await release.future;
+      return null;
+    };
+    await ctrlS(tester);
+    await ctrlS(tester);
+    expect(find.textContaining('content errors'), findsNothing);
+    expect(find.textContaining('still running'), findsOneWidget);
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(_dialog), findsOneWidget);
+    expect(tab.read(hasUnsavedWorkProvider), isTrue);
+    await close(tester);
+  });
+
+  testWidgets('a failed check still reports the new ids', (tester) async {
+    final tab = await open(tester);
+    await addHadith(tester);
+    addSeries(tab);
+    server.intercept = (r) async => !up
+        ? throw http.ClientException('refused')
+        : r.url.path.endsWith(_hadiths)
+            ? http.Response('{"error":"disk"}', 500)
+            : null;
+    await reconnect(tester);
+    await tap(tester, 'Save to Server');
+    expect(find.textContaining('could not be checked'), findsOneWidget);
+    expect(find.textContaining('1 new item got a new id'), findsOneWidget);
+    expect(find.textContaining('Undo history cleared'), findsOneWidget);
     await close(tester);
   });
 }

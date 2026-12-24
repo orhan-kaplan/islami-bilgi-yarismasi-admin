@@ -150,6 +150,20 @@ class AssetServerClient {
         .toList();
   }
 
+  /// Names of the content files (`data/content/*.json`), in server order. A
+  /// missing directory, which the server answers with 404, holds none.
+  Future<List<String>> listContentFiles() async {
+    try {
+      return [
+        for (final entry in await listDirectory('data/content'))
+          if (entry.type == 'file' && entry.name.endsWith('.json')) entry.name,
+      ];
+    } on AssetServerException catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return const [];
+    }
+  }
+
   /// Write or overwrite a file at the given path; returns the new ETag when
   /// the server sent one.
   ///

@@ -436,6 +436,7 @@ AssetServerClient({String baseUrl = 'http://localhost:8080', http.Client? client
 | `getFileAsString(String)` | GET `/api/files/{path}` | Dosya string |
 | `getFileWithEtag(String)` | GET `/api/files/{path}` | `(body, etag)` kaydı: UTF-8 string ve sunucunun `ETag` başlığı (göndermediyse `null`); etag sonraki yazmada `ifMatch` olarak geri verilir |
 | `listDirectory(String)` | GET `/api/list/{path}` | Dizin listesi |
+| `listContentFiles()` | GET `/api/list/data/content` | `.json` içerik dosyalarının adları; klasör yoksa (404) boş liste |
 | `putFile(String, Uint8List, {String? ifMatch})` | PUT `/api/files/{path}` | Dosya üzerine yaz; yeni ETag'i (`String?`) döndürür. `ifMatch` verilirse yazma yalnızca dosya hâlâ o ETag'e sahipken olur, değilse 412 |
 | `createFile(String, Uint8List)` | POST `/api/files/{path}` | Yeni dosya (409 if exists); ETag'i (`String?`) döndürür |
 | `deleteFile(String, {String? ifMatch})` | DELETE `/api/files/{path}` | Dosya sil; `ifMatch` `putFile`'daki gibi koşullu yapar |

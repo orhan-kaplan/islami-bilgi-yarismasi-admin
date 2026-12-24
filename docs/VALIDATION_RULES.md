@@ -63,7 +63,7 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir. Kural 11
 
 | ID | Kural Adı | Açıklama | Metin örneği |
 |---|-----------|----------|--------------|
-| `11.9` | Time slots cover the day once | Saat dilimleri günün her dakikasını tam bir kez kapsamalı. `timeSlotWarnings()` boşta kalan ve çakışan aralıkları gece yarısını aşanlar dahil adlandırır. Mobil uygulama çakışmada listedeki ilk dilimi, boşlukta son dilimi kullanır. Sınır taşımak iki alanı sırayla değiştirdiği için hata değil uyarıdır | `No slot covers 10:00 – 11:00. The app uses "teheccud" there.` |
+| `11.9` | Time slots cover the day once | Saat dilimleri günün her dakikasını tam bir kez kapsamalı. `timeSlotWarnings()` boşta kalan ve çakışan aralıkları gece yarısını aşanlar dahil adlandırır. Mobil uygulama çakışmada listedeki ilk dilimi, boşlukta en son biten dilimle devam eder (birlikte bitenlerden listede önce geleni). Sınır taşımak iki alanı sırayla değiştirdiği için hata değil uyarıdır | `No slot covers 10:00 – 11:00. The app uses "morning" there.` |
 
 Uyarı yalnızca Game Config ekranının Time slots bölümünde görünür. Kaydı ve ZIP export'u bloklamaz, health score'a girmez. Başlangıcı ve bitişi aynı olan dilim zaten hatadır; düzeltilene kadar 11.9 hesaplanmaz.
 

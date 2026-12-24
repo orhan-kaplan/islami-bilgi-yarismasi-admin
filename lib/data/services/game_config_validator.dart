@@ -246,8 +246,8 @@ List<String> validateGameConfigData(GameConfigState state) {
 ///
 /// Not part of [validateGameConfigData] because it must not block saving:
 /// moving a boundary edits two slots, one after the other. Ranges may run
-/// over midnight. The app takes the first matching slot, or the last one in
-/// the list when none matches (`GameConfig.timeSlotForMinutes`).
+/// over midnight. The app takes the first matching slot. In a gap the slot that
+/// ended last goes on (`GameConfig.timeSlotForMinutes`).
 List<String> timeSlotWarnings(GameConfigState state) {
   final slots = state.timeSlots;
   // An empty list or an empty slot is already an error.
@@ -269,8 +269,10 @@ List<String> timeSlotWarnings(GameConfigState state) {
     if (covering.length == 1) continue;
     final range = '${formatGameConfigHhMm(starts[i])} – '
         '${formatGameConfigHhMm(starts[(i + 1) % starts.length])}';
+    // A gap starts where a slot ends.
     warnings.add(covering.isEmpty
-        ? 'No slot covers $range. The app uses "${slots.last.key}" there.'
+        ? 'No slot covers $range. The app uses '
+            '"${slots.firstWhere((s) => s.endMinutes == starts[i]).key}" there.'
         : '$range is in ${slotsAt(starts[i])}. The app uses '
             '"${covering.first.key}".');
   }

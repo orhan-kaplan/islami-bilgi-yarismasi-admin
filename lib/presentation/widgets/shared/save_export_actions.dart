@@ -71,19 +71,20 @@ enum _UnreadChoice { reload, replace }
 /// one is written, and replacing any of them is left to the author.
 Future<String?> _prepareSave(BuildContext context, WidgetRef ref) async {
   final gate = ref.read(reconnectGateProvider.notifier);
-  final before = gate.state;
-  if (before == ReconnectGate.deciding || before == ReconnectGate.reloading) {
-    return '';
-  }
-  final versions = ref.read(fileVersionsProvider);
-  final hasLocalIds = ref.read(contentStateProvider.notifier).hasLocalIds;
-  if (!hasLocalIds && _unreadTargets(ref).isEmpty) return '';
-
   final messenger = ScaffoldMessenger.of(context);
   void notSaved(String reason) => messenger.showSnackBar(SnackBar(
         duration: const Duration(seconds: 8),
         content: Text('Nothing was saved: $reason'),
       ));
+  final before = gate.state;
+  if (before == ReconnectGate.deciding || before == ReconnectGate.reloading) {
+    notSaved('an earlier save or reload is still running.');
+    return null;
+  }
+  final versions = ref.read(fileVersionsProvider);
+  final hasLocalIds = ref.read(contentStateProvider.notifier).hasLocalIds;
+  if (!hasLocalIds && _unreadTargets(ref).isEmpty) return '';
+
   if (hasLocalIds && ref.read(formDraftDirtyProvider)) {
     notSaved('save or discard the open Explorer form first. Items created '
         'while disconnected may need new ids.');
@@ -92,24 +93,31 @@ Future<String?> _prepareSave(BuildContext context, WidgetRef ref) async {
 
   var note = '';
   final Map<String, String> found;
+  // Read now: the calling screen may be gone when the ids are settled.
+  final history = ref.read(historyProvider.notifier);
+  final recentEdits = ref.read(recentEditsProvider.notifier);
+  final selection = ref.read(explorerSelectionProvider.notifier);
   // Pauses auto-save on all channels until the author has decided.
   gate.state = ReconnectGate.deciding;
   try {
-    final moved = await ref.read(serverIdCountersSyncProvider).settleLocalIds();
-    if (!context.mounted) return null;
-    if (moved > 0) {
+    final (:moved, :stale) =
+        await ref.read(serverIdCountersSyncProvider).settleLocalIds();
+    if (stale) {
       // Older snapshots and an open form still carry the previous ids.
-      ref.read(historyProvider.notifier).clear();
-      ref.read(recentEditsProvider.notifier).clear();
-      ref.read(explorerSelectionProvider.notifier).state = null;
-      note = ' $moved new item${moved == 1 ? '' : 's'} got a new id because '
-          'the server had already used it. Undo history cleared.';
+      history.clear();
+      recentEdits.clear();
+      selection.state = null;
+      note = moved == 0
+          ? ' Undo history cleared: it held ids the server had already used.'
+          : ' $moved new item${moved == 1 ? '' : 's'} got a new id because '
+              'the server had already used it. Undo history cleared.';
     }
+    if (!context.mounted) return null;
     found = await _existing(
         ref.read(assetServerClientProvider), _unreadTargets(ref));
     if (!context.mounted) return null;
   } catch (e) {
-    notSaved('the files on the server could not be checked ($e).');
+    notSaved('the files on the server could not be checked ($e).$note');
     return null;
   } finally {
     if (gate.mounted) gate.state = before;

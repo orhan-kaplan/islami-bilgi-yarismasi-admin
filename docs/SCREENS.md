@@ -79,7 +79,7 @@ Kaydedilmemiş değişiklikler veya sunucuyla eşitlenmemiş bir yerel oturum va
 - **Reload from Server** sekmede eklenen her şeyi siler ve sunucudaki içeriği yükler. Yükleme başarısız olursa yerel çalışma korunur.
 - **Replace Server Files** listelenen dosyaları yalnızca bu sekmedeki kayıtlarla değiştirir. Dosya bu sırada değiştiyse yazma 412 ile durur ve sonraki elle kayıt yeniden sorar.
 
-Aynı adımda, bağlantı yokken verilen ID'lerden sunucunun daha önce kullandıkları yenileriyle değiştirilir (`ServerIdCountersSync.settleLocalIds`). "Replace" seçilse de eski ID'ler yeni kayıtlara verilmez. ID değişirse undo geçmişi, son düzenlemeler ve Explorer seçimi temizlenir, mesaj kaç kaydın değiştiğini söyler. Explorer'da kaydedilmemiş bir form açıksa kayıt başlamaz.
+Aynı adımda, bağlantı yokken verilen ID'lerden sunucunun daha önce kullandıkları yenileriyle değiştirilir (`ServerIdCountersSync.settleLocalIds`). "Replace" seçilse de eski ID'ler yeni kayıtlara verilmez. Yenilenmesi gereken bir ID varsa, kaydı silinmiş ya da geri alınmış olsa bile, undo geçmişi, son düzenlemeler ve Explorer seçimi temizlenir. Mesaj bunu ve kaç kaydın değiştiğini söyler. Denetim sürerken ikinci bir kayıt başlamaz. Explorer'da kaydedilmemiş bir form açıksa kayıt başlamaz.
 
 ### Navigasyon
 
@@ -112,6 +112,8 @@ Ana sayfa. İçerik durumunu özetler ve import/export işlemlerini başlatır.
   - ERROR seviyesinde import issue varsa hiçbir şey uygulanmaz ("Import Blocked")
   - Kaydedilmemiş değişiklik varsa önce onay sorulur: import mevcut state'i ezer
     **ve** undo geçmişiyle son düzenlemeleri temizler, iptal edilirse hiçbir şey değişmez
+  - Bu sekmenin sunucudan hiç okumadığı bir dosya import ediliyorsa (ör. yükleme
+    başarısızken) da onay sorulur ("Replace Server Files?") ve dosyalar listelenir
   - Okunamayan dosya / desteklenmeyen tür / birden çok ZIP seçimi sessizce
     düşmez: SnackBar ya da "Import Issues" listesinde bildirilir
   - Sonuçta hangi dosyaların değiştiği ve undo geçmişinin silindiği söylenir

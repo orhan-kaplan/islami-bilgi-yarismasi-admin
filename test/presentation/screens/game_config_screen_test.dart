@@ -373,7 +373,7 @@ void main() {
       (tester) async {
     const base = GameConfigState.defaults;
     const warning =
-        'No slot covers 10:00 – 11:00. The app uses "teheccud" there.';
+        'No slot covers 10:00 – 11:00. The app uses "morning" there.';
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     expect(find.textContaining('No slot covers'), findsNothing);
