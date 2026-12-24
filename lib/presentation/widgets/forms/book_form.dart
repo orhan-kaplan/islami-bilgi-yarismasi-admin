@@ -7,6 +7,7 @@ import '../../providers/asset_server_providers.dart';
 import '../../providers/auto_save_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/history_providers.dart';
+import '../../screens/assets/asset_error_view.dart';
 import '../shared/confirm_dialog.dart';
 import 'inline_image_picker.dart';
 import '../../../data/models/id_counters.dart';
@@ -234,6 +235,7 @@ class _BookFormState extends ConsumerState<BookForm>
       contentFile: contentFile,
     );
 
+    String? bundleProblem;
     if (_isEditing) {
       notifier.updateBook(book);
       ref.read(formDraftDirtyProvider.notifier).state = false;
@@ -244,18 +246,24 @@ class _BookFormState extends ConsumerState<BookForm>
           .books
           .firstWhere((b) => b.id == savedId, orElse: () => book);
       ref.read(formDraftDirtyProvider.notifier).state = false;
-      // Create the book's image folder and sync pubspec.yaml
+      // Create the book's image folder and add it to pubspec.yaml.
       try {
         final client = ref.read(assetServerClientProvider);
         await client.createFolder('images/book_${book.id}');
-        await client.syncPubspec();
+        bundleProblem = await bundleImageFolder(client, 'book_${book.id}');
       } catch (_) {
         // Non-critical — folder may already exist or server may be offline
       }
     }
 
     messenger.showSnackBar(
-      SnackBar(content: Text(_isEditing ? 'Book updated' : 'Book created')),
+      SnackBar(
+        content: Text(_isEditing
+            ? 'Book updated'
+            : bundleProblem == null
+                ? 'Book created'
+                : 'Book created, but $bundleProblem'),
+      ),
     );
 
     if (!_isEditing) widget.onCreated?.call(book.id);

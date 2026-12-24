@@ -67,4 +67,15 @@ class AssetPathUtils {
 
     return sanitized;
   }
+
+  /// [sanitizeFilename] for a folder under `images/`.
+  ///
+  /// Such a folder is also written into the app's pubspec.yaml. The server
+  /// skips names it cannot write as a plain YAML scalar (`_isSafeAssetDirName`
+  /// in its pubspec sync handler), so the same characters are removed here.
+  static String sanitizeFolderName(String name) => sanitizeFilename(
+        name.replaceAll(_unsafeInPubspec, '').trim(),
+      );
+
+  static final _unsafeInPubspec = RegExp(r"""[\x00-\x1f\x7f:#\\'"\[\]{},]""");
 }

@@ -404,4 +404,20 @@ void main() {
       expectSegments(['api', 'files', 'images', '100%.png']);
     });
   });
+
+  group('syncPubspec()', () {
+    AssetServerClient answering(String body) => AssetServerClient(
+          baseUrl: 'http://localhost:8080',
+          client: MockClient((_) async => http.Response(body, 200)),
+        );
+
+    test('returns the folders the server skipped', () async {
+      final client = answering('{"success":true,"skipped":["kur\'an","a,b"]}');
+      expect(await client.syncPubspec(), ["kur'an", 'a,b']);
+    });
+
+    test('returns nothing when no folder was skipped', () async {
+      expect(await answering('{"success":true}').syncPubspec(), isEmpty);
+    });
+  });
 }

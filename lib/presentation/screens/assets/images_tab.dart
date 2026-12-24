@@ -356,8 +356,7 @@ class _ImagesTabState extends ConsumerState<ImagesTab>
 
     if (folderName == null || folderName.trim().isEmpty) return;
 
-    final sanitized =
-        AssetPathUtils.sanitizeFilename(folderName.trim());
+    final sanitized = AssetPathUtils.sanitizeFolderName(folderName);
     final client = ref.read(assetServerClientProvider);
 
     try {
@@ -375,19 +374,10 @@ class _ImagesTabState extends ConsumerState<ImagesTab>
       });
     }
 
-    // Bir dizin pubspec.yaml'a yazılmazsa içindeki görseller uygulama
-    // bundle'ına girmez; kullanıcı bunu ancak uygulamada fark eder — o yüzden
-    // sonucu klasör mesajıyla birlikte söylüyoruz.
-    try {
-      await client.syncPubspec();
-      _showMessage('Created folder: $sanitized');
-    } catch (e) {
-      _showMessage(
-        'Created folder: $sanitized, but pubspec.yaml could not be updated — '
-        'images in this folder will not be bundled into the app. '
-        '${assetErrorMessage(e)}',
-      );
-    }
+    final problem = await bundleImageFolder(client, sanitized);
+    _showMessage(problem == null
+        ? 'Created folder: $sanitized'
+        : 'Created folder: $sanitized, but $problem');
   }
 }
 
@@ -522,7 +512,7 @@ class _NewFolderDialogState extends State<_NewFolderDialog> {
             builder: (context, value, _) {
               final typed = value.text.trim();
               if (typed.isEmpty) return const SizedBox.shrink();
-              final sanitized = AssetPathUtils.sanitizeFilename(typed);
+              final sanitized = AssetPathUtils.sanitizeFolderName(typed);
               if (sanitized == typed) return const SizedBox.shrink();
               return Text(
                 'Will be created as: $sanitized',

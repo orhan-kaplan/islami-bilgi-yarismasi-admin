@@ -304,6 +304,63 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 5));
     });
 
+    testWidgets('New Folder drops the characters pubspec.yaml cannot take',
+        (tester) async {
+      final created = <String>[];
+      final mockClient = MockClient((request) async {
+        if (request.url.path.startsWith('/api/list/')) {
+          return http.Response('[]', 200);
+        }
+        if (request.url.path.startsWith('/api/folders/')) {
+          created.add(request.url.pathSegments.last);
+        }
+        return http.Response('{"success":true}', 200);
+      });
+      await tester.pumpWidget(createTestWidget(mockClient));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New Folder'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, "Kur'an, 1");
+      await tester.pumpAndSettle();
+      expect(find.text('Will be created as: kuran_1'), findsOneWidget);
+
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+      expect(created, ['kuran_1']);
+      expect(find.text('Created folder: kuran_1'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    });
+
+    for (final (skipped, warns) in [('siyer', true), ("old'one", false)]) {
+      testWidgets(
+          'pubspec sync that skips $skipped ${warns ? 'warns' : 'is a success'}'
+          ' when siyer is created', (tester) async {
+        final mockClient = MockClient((request) async {
+          if (request.url.path.startsWith('/api/list/')) {
+            return http.Response('[]', 200);
+          }
+          return http.Response(
+              jsonEncode({
+                'success': true,
+                if (request.url.path == '/api/sync-pubspec')
+                  'skipped': [skipped],
+              }),
+              200);
+        });
+        await tester.pumpWidget(createTestWidget(mockClient));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('New Folder'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'siyer');
+        await tester.tap(find.text('Create'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('will not be bundled'),
+            warns ? findsOneWidget : findsNothing);
+        expect(find.textContaining('Created folder: siyer'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+      });
+    }
+
     testWidgets('an image thumbnail that fails to load says so',
         (tester) async {
       final mockClient = createMockClient(

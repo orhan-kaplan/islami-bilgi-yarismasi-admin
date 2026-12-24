@@ -304,7 +304,7 @@ Scaffold
 - Sağ grid: Seçili klasördeki görselleri thumbnail olarak gösterir (natural sort)
 - Her kart: Thumbnail, dosya adı, boyut, Replace/Delete butonları
 - "Add New Image" butonu → file_picker → server'a upload
-- "New Folder" butonu → klasör adı dialogu (`_NewFolderDialog`; kendi `TextEditingController`'ını taşır ve route ile birlikte dispose eder) → server'da oluşturma
+- "New Folder" butonu → klasör adı dialogu (`_NewFolderDialog`; kendi `TextEditingController`'ını taşır ve route ile birlikte dispose eder) → server'da oluşturma. `AssetPathUtils.sanitizeFolderName` sunucunun `pubspec.yaml`'a yazamadığı karakterleri (`' " , # : [ ] { } \\` ve kontrol karakterleri) de siler, sonuç "Will be created as" ipucunda görünür. Klasör `pubspec.yaml`'a eklenemezse (`bundleImageFolder`: hata ya da sunucunun `skipped` listesi) mesaj görsellerin uygulamaya girmeyeceğini söyler. `BookForm` yeni kitabın klasörü için aynı kontrolü kullanır
 - Delete: önce içerik referansı (book/level/reward `asset_image`), sonra uygulama kodu referansı (`confirmAssetDelete`) — ikisinden biri varsa blokla, değilse onay al
 
 **Kod referansı koruması (Images / Audio / Icons — `asset_delete_guard.dart`):**

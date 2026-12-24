@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:islami_bilgi_yarismasi_admin/data/models/book_model.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/content_state.dart';
 import 'package:islami_bilgi_yarismasi_admin/data/models/series_model.dart';
@@ -231,6 +232,44 @@ void main() {
       expect(created.single.id,
           lessThanOrEqualTo(server.json(_countersPath)['last_book_id'] as int),
           reason: 'the id was committed without being reserved');
+      await teardown(tester);
+    });
+
+    testWidgets('book: says when its folder did not reach pubspec.yaml',
+        (tester) async {
+      FilePicker.platform = _FakePicker(FilePickerResult([
+        PlatformFile(
+          name: 'cover.png',
+          size: 3,
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+      ]));
+      server.intercept = (r) async => switch (r.url.path) {
+            '/api/sync-pubspec' => http.Response('{"error":"no anchor"}', 409),
+            final path when path.startsWith('/api/folders/') =>
+              http.Response('{"success":true}', 201),
+            _ => null,
+          };
+      await pump(tester, const BookForm(seriesId: 1), connected: true);
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Title *'), 'Fresh');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Description *'), 'Desc');
+      await tester.tap(find.descendant(
+          of: find.byType(InlineImagePicker), matching: find.byType(InkWell)));
+      await tester.pump();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tester.pump();
+      ScaffoldMessenger.of(tester.element(find.byType(BookForm)))
+          .clearSnackBars();
+      await tester.tap(find.widgetWithText(FilledButton, 'Create Book'));
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tester.pumpAndSettle();
+      expect(
+          find.textContaining('Book created, but pubspec.yaml'), findsOneWidget);
+      expect(find.textContaining('no anchor'), findsOneWidget);
       await teardown(tester);
     });
   });

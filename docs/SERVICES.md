@@ -441,7 +441,7 @@ AssetServerClient({String baseUrl = 'http://localhost:8080', http.Client? client
 | `deleteFile(String, {String? ifMatch})` | DELETE `/api/files/{path}` | Dosya sil; `ifMatch` `putFile`'daki gibi koşullu yapar |
 | `createFolder(String)` | POST `/api/folders/{path}` | Klasör oluştur |
 | `findCodeReferences(String)` | GET `/api/code-references/{path}` | Mobil app kodunda asset'i kullanan satırlar → `List<CodeReference>` (`file`, `line`) |
-| `syncPubspec()` | POST `/api/sync-pubspec` | `images/` altındaki dizinleri ana projenin pubspec.yaml'ına yazar |
+| `syncPubspec()` | POST `/api/sync-pubspec` | `images/` altındaki dizinleri ana projenin pubspec.yaml'ına yazar; adı güvenli olmadığı için atlanan dizinleri (`skipped`) `List<String>` olarak döndürür |
 
 ### Hata Yönetimi
 
@@ -476,6 +476,7 @@ App_Path (JSON'da saklanan) ve API_Path (server'a gönderilen) arasında dönü�
 | `apiPathToAppPath(String)` | `images/book_1/cover.webp` | `assets/images/book_1/cover.webp` |
 | `isValidAppPath(String)` | Herhangi bir path | `true` if starts with `assets/` |
 | `sanitizeFilename(String)` | Raw filename | Güvenli dosya adı (lowercase, unsafe chars removed) |
+| `sanitizeFolderName(String)` | Raw klasör adı | `sanitizeFilename` + sunucunun `pubspec.yaml`'a yazamadığı karakterler de silinir |
 
 ---
 

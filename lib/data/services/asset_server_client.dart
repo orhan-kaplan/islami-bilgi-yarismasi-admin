@@ -219,12 +219,16 @@ class AssetServerClient {
   ///
   /// Scans every folder under `images/` and updates pubspec.yaml's assets
   /// section to include them all. Call this after creating a new image folder.
+  /// Returns the folders the server left out because their names cannot be
+  /// written into pubspec.yaml.
   /// Throws [AssetServerException] with 409 if pubspec.yaml has no
   /// `- assets/images/` line to insert under; the file is left untouched.
-  Future<void> syncPubspec() async {
+  Future<List<String>> syncPubspec() async {
     final uri = Uri.parse('$baseUrl/api/sync-pubspec');
     final response = await _client.post(uri).timeout(_fileTimeout);
     _throwIfNotOk(response);
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    return (json['skipped'] as List<dynamic>? ?? const []).cast<String>();
   }
 
   /// `$baseUrl/api/<route>/<apiPath>` with every path segment

@@ -2,7 +2,7 @@
 // **Validates: Requirements 1.3, 3.1**
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:glados/glados.dart' hide expect, group;
+import 'package:glados/glados.dart' hide expect, group, test;
 import 'package:islami_bilgi_yarismasi_admin/data/services/asset_path_utils.dart';
 
 /// Valid path segment characters (alphanumeric, underscore, hyphen, dot).
@@ -123,5 +123,24 @@ void main() {
                 'apiPathToAppPath(appPathToApiPath("$appPath")) should equal "$appPath"');
       },
     );
+  });
+
+  // The server leaves a folder out of pubspec.yaml when its name holds one of
+  // these (see _isSafeAssetDirName in the server's pubspec sync handler).
+  group('sanitizeFolderName', () {
+    for (final (typed, expected) in [
+      ("Kur'an", 'kuran'),
+      ('Siyer, 1', 'siyer_1'),
+      ('a#b[c]{d}:e\\f"g', 'abcdefg'),
+      ('a\tb\x7fc', 'abc'),
+      ("'.gizli", 'gizli'),
+      ("',", 'unnamed'),
+      ('Peygamberler Tarihi', 'peygamberler_tarihi'),
+      ('çöl', 'çöl'),
+    ]) {
+      test('${Uri.encodeComponent(typed)} becomes $expected', () {
+        expect(AssetPathUtils.sanitizeFolderName(typed), expected);
+      });
+    }
   });
 }

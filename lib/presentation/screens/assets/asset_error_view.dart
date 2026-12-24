@@ -16,6 +16,23 @@ String assetErrorMessage(Object error) {
       'then try again.';
 }
 
+/// Adds the new `images/`[folder] to the app's pubspec.yaml.
+///
+/// Returns `null` on success, otherwise why its images will be missing from
+/// the app: the user would only notice that in the app itself.
+Future<String?> bundleImageFolder(
+    AssetServerClient client, String folder) async {
+  String reason;
+  try {
+    if (!(await client.syncPubspec()).contains(folder)) return null;
+    reason = 'The folder name is not allowed there.';
+  } catch (e) {
+    reason = assetErrorMessage(e);
+  }
+  return 'pubspec.yaml could not be updated — images in this folder will not '
+      'be bundled into the app. $reason';
+}
+
 /// Bağlantı yokken devre dışı kalan bir kontrole nedenini söyleyen sarmalayıcı.
 class OfflineTooltip extends StatelessWidget {
   const OfflineTooltip({
