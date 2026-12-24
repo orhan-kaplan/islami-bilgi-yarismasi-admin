@@ -673,7 +673,7 @@ class CopyGameConfig {
     onboardingNameHint: 'Adını yaz',
     defaultName: 'İlim Yolcusu',
     onboardingEmptyNameHint:
-        "Boş bırakırsan 'İlim Yolcusu' olarak kaydedeceğiz",
+        'Yola çıkmak için adını yaz',
     onboardingStartButton: 'Bismillah de ve Başla',
   );
 
