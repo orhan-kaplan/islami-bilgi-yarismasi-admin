@@ -485,7 +485,7 @@ if (restored != null) {
 ### `saveFailuresProvider`
 - **Tip**: `StateProvider<Map<String, SaveFailure>>`
 - **Dosya**: `save_failure_providers.dart`
-- **Açıklama**: Her API yolu için son yazma hatası (`SaveFailure`: `statusCode?` + `message`); üç auto-save kanalı da yazar, yol başarıyla yazılınca veya ilgili kanal başarıyla yeniden yüklenince girdi silinir. Daha önce hata nedeni atılıyor ve yalnızca "Validation ekranına bak" ipucu veriliyordu. `AppShell`'in kırmızı noktasının tooltip'i ve `saveAllToServerWithFeedback` snackbar'ı `describeSaveFailures` ile her başarısız dosya için bir satır (`data/series.json: 403 ...`) gösterir; girdi yoksa eski genel ipucu kalır. `SaveFailure.isPermanent`: 403/409/412/415. Yardımcılar: `recordSaveFailure(ref, path, error)`, `clearSaveFailure(ref, path)`.
+- **Açıklama**: Her API yolu için son yazma hatası (`SaveFailure`: `statusCode?` + `message`); üç auto-save kanalı da yazar (feedback kanalı kaydı bekleten doğrulama hatalarını da yazar), yol başarıyla yazılınca veya ilgili kanal başarıyla yeniden yüklenince girdi silinir. Daha önce hata nedeni atılıyor ve yalnızca "Validation ekranına bak" ipucu veriliyordu. `AppShell`'in kırmızı noktasının tooltip'i ve `saveAllToServerWithFeedback` snackbar'ı `describeSaveFailures` ile her başarısız dosya için bir satır (`data/series.json: 403 ...`) gösterir; girdi yoksa eski genel ipucu kalır. `SaveFailure.isPermanent`: 403/409/412/415. Yardımcılar: `recordSaveFailure(ref, path, error)`, `clearSaveFailure(ref, path)`.
 
 ### `hasSaveErrorProvider`
 - **Tip**: `Provider<bool>`
@@ -496,7 +496,7 @@ if (restored != null) {
 ### `feedbackSaveStatusProvider`
 - **Tip**: `Provider<FeedbackSaveStatus>`
 - **Dosya**: `feedback_auto_save_providers.dart`
-- **Açıklama**: `feedback.json` kaydetme durumu
+- **Açıklama**: `feedback.json` kaydetme durumu. Doğrulama hatası varsa yazılmaz: durum `error` olur ve hatalar `saveFailuresProvider`'a `data/feedback.json` altında yazılır. Düzenlemeler bellekte bekler; sonraki geçerli değişiklik hepsini birlikte kaydeder ve hatayı siler.
 
 ### `gameConfigSaveStatusProvider`
 - **Tip**: `Provider<GameConfigSaveStatus>`

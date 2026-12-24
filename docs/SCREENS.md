@@ -371,6 +371,7 @@ Scaffold
 - "+" butonu → boş mesaj oluşturulur ve edit modunda açılır
 - İptal edilirse → boş mesaj listeden kaldırılır (hiçbir şey oluşmaz)
 - "Add title" de aynı şekilde: boş unvan kartı edit modunda açılır, iptal edilirse kaldırılır
+- Boş kart listede dururken `feedback.json` kaydedilmez (kural 10.29): kırmızı noktanın tooltip'i bölümü ve sırayı söyler. Kart doldurulunca ya da kaldırılınca bekleyen tüm değişiklikler kaydedilir
 - Mevcut kayıt düzenlenip iptal edilirse → eski hali korunur (edit modunda seçilen/kaldırılan Lottie dahil)
 - Kart düzenleme açıkken liste değişip kart başka bir kayda bağlanırsa form kapanır — bayat düzenleme yanlış kaydın üzerine yazamaz
 - Sıralama sürüklemesi uzun basmayla başlar; kısa sürükleme listeyi kaydırır

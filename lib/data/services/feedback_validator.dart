@@ -76,6 +76,7 @@ List<String> validateFeedbackSchema(FeedbackContentState state) {
   _validateStreakSubcategories(state.streak, errors);
   _validateSubcategories(state.learned, 'learned', errors);
   _validateLottiePaths(state, errors);
+  _validateTexts(state, errors);
 
   return errors;
 }
@@ -113,8 +114,27 @@ void _validateStreakSubcategories(
   }
 }
 
+/// Every message list with the section name its errors use.
+Iterable<(String, List<FeedbackMessageModel>)> _messageLists(
+  FeedbackContentState state,
+) sync* {
+  final categories = {
+    'quiz': state.quiz,
+    'speed_quiz': state.speedQuiz,
+    'time': state.time,
+    'streak': state.streak,
+    'learned': state.learned,
+  };
+  for (final category in categories.entries) {
+    for (final entry in category.value.entries) {
+      yield ('${category.key}.${entry.key}', entry.value);
+    }
+  }
+  yield ('comeback', state.comeback);
+}
+
 void _validateLottiePaths(FeedbackContentState state, List<String> errors) {
-  void checkMessages(List<FeedbackMessageModel> messages, String context) {
+  for (final (context, messages) in _messageLists(state)) {
     for (var i = 0; i < messages.length; i++) {
       final asset = messages[i].lottieAsset;
       if (asset != null &&
@@ -126,21 +146,23 @@ void _validateLottiePaths(FeedbackContentState state, List<String> errors) {
       }
     }
   }
+}
 
-  for (final entry in state.quiz.entries) {
-    checkMessages(entry.value, 'quiz.${entry.key}');
+/// Rule 10.29: the player sees these texts as they are, so none may be blank.
+/// Positions count from 1, like the cards on screen.
+void _validateTexts(FeedbackContentState state, List<String> errors) {
+  for (final (context, messages) in _messageLists(state)) {
+    for (var i = 0; i < messages.length; i++) {
+      final message = messages[i];
+      if (message.title.trim().isEmpty || message.message.trim().isEmpty) {
+        errors.add('$context, message ${i + 1}: '
+            'title and message must not be empty');
+      }
+    }
   }
-  for (final entry in state.speedQuiz.entries) {
-    checkMessages(entry.value, 'speed_quiz.${entry.key}');
+  for (var i = 0; i < state.titles.length; i++) {
+    if (state.titles[i].title.trim().isEmpty) {
+      errors.add('titles, title ${i + 1}: title must not be empty');
+    }
   }
-  for (final entry in state.time.entries) {
-    checkMessages(entry.value, 'time.${entry.key}');
-  }
-  for (final entry in state.streak.entries) {
-    checkMessages(entry.value, 'streak.${entry.key}');
-  }
-  for (final entry in state.learned.entries) {
-    checkMessages(entry.value, 'learned.${entry.key}');
-  }
-  checkMessages(state.comeback, 'comeback');
 }

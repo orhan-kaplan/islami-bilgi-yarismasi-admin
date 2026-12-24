@@ -602,7 +602,7 @@ class PreviewResultServerError extends PreviewResult { final String message; }
 
 | Fonksiyon | Açıklama |
 |-----------|----------|
-| `validateFeedbackSchema(FeedbackContentState)` → `List<String>` | Zorunlu üst kategorilerin (`quiz`, `speed_quiz`, `time`, `comeback`, `streak`, `titles`, `learned`) ve her birinin zorunlu alt kategorilerinin dolu olduğunu, `streak` anahtarlarının pozitif tamsayı olduğunu ve tüm `lottie_asset` yollarının geçerli olduğunu kontrol eder |
+| `validateFeedbackSchema(FeedbackContentState)` → `List<String>` | Zorunlu üst kategorilerin (`quiz`, `speed_quiz`, `time`, `comeback`, `streak`, `titles`, `learned`) ve her birinin zorunlu alt kategorilerinin dolu olduğunu, `streak` anahtarlarının pozitif tamsayı olduğunu, tüm `lottie_asset` yollarının geçerli olduğunu ve hiçbir mesaj başlığı/metni ile ünvan adının boş olmadığını (kural 10.29, bkz. `docs/VALIDATION_RULES.md`) kontrol eder |
 | `isValidLottieShortPath(String?)` → `bool` | `null`/boş → geçerli; `assets/` ile başlıyorsa, `/` ile başlıyorsa veya `..` içeriyorsa geçersiz. `game_config_validator.dart` tarafından da paylaşılır |
 
 ### Zorunlu Alt Kategoriler (`kRequiredFeedbackSubcategories`)
@@ -614,7 +614,7 @@ class PreviewResultServerError extends PreviewResult { final String message; }
 | `time` | seher, morning, noon, afternoon, evening, night, teheccud |
 | `learned` | 100, 75, 50, 25, 0 |
 
-`streak` için sabit bir liste yoktur — her anahtar pozitif tamsayı olmalıdır (gün sayısı). `comeback` düz bir mesaj listesidir, alt kategorisi yoktur, yalnızca lottie yolları kontrol edilir.
+`streak` için sabit bir liste yoktur — her anahtar pozitif tamsayı olmalıdır (gün sayısı). `comeback` düz bir mesaj listesidir, alt kategorisi yoktur; boş olmamalı, mesajlarında lottie yolları ve metinler kontrol edilir.
 
 ### Hata Yönetimi
 

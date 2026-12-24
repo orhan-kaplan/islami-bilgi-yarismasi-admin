@@ -186,6 +186,7 @@ class FeedbackAutoSaveController extends StateNotifier<FeedbackSaveStatus> {
         return _debounceTimer == null;
       }
       _hasPendingChange = true;
+      recordSaveFailure(_ref, 'data/feedback.json', errors.join('; '));
       state = FeedbackSaveStatus.error;
       return false;
     }

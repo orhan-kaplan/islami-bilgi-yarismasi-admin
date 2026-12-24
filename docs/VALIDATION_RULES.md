@@ -67,6 +67,14 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir. Kural 11
 
 Denetim sürerken, bağlantı yokken veya denetim eksik kaldığında Dashboard yüzde göstermez ve Validation başarı mesajı vermez. Validation ekranında "Checking" devam eden denetimi, "Incomplete" tamamlanamayan denetimi belirtir. Denetim durumu tek başına hata veya uyarı sayısını değiştirmez.
 
+## `feedback.json` Kuralları
+
+`validateFeedbackSchema()` (`lib/data/services/feedback_validator.dart`) `feedback.json`'u denetler. Her ihlal error-level'dir: ZIP export'u ve `data/feedback.json` auto-save'ini bloklar. Bu ihlaller `ValidationIssue` değildir; Validation ekranına ve health score'a girmez. Auto-save beklerken neden, kayıt hatası olarak gösterilir (AppShell'deki kırmızı noktanın tooltip'i ve elle kayıttaki snackbar). Şema denetimlerinin tamamı için bkz. `docs/SERVICES.md`.
+
+| ID | Kural Adı | Açıklama | Hata metni örneği |
+|---|-----------|----------|-------------------|
+| `10.29` | Feedback texts non-empty | Her mesajın (quiz, speed_quiz, time, comeback, streak, learned) `title` ve `message` alanı ile her oyuncu ünvanının `title` alanı dolu olmalı; yalnızca boşluktan oluşan metin de boş sayılır. Mobil uygulama bu metinleri olduğu gibi gösterir. `emoji`, `icon`, `lottie_asset` ve `profile_image` kurala dahil değildir. Sıra numarası ekrandaki kartlar gibi 1'den başlar | `quiz.perfect, message 4: title and message must not be empty`, `titles, title 5: title must not be empty` |
+
 ## Health Score Formülü
 
 ```
