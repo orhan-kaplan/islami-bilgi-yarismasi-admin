@@ -14,6 +14,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/content_prov
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/save_failure_providers.dart';
 
+import '../../helpers/file_versions.dart';
+
 // A15: the reason of a failed write is kept per path, and a write the server
 // refused permanently (403/409/415) is not retried as a side effect of
 // editing a different file — only by a new edit of that file or a manual save.
@@ -61,6 +63,7 @@ void main() {
     seriesPuts = [];
     seriesStatus = 403;
     final c = ProviderContainer(overrides: [
+      replaceableFiles,
       assetServerClientProvider.overrideWithValue(AssetServerClient(
         client: MockClient((r) async {
           if (r.method == 'PUT' && r.url.path.endsWith('data/series.json')) {

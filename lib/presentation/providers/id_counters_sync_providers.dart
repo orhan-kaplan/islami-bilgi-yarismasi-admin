@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/content_state.dart';
 import '../../data/models/id_counters.dart';
 
 import '../../data/services/asset_server_client.dart';
@@ -12,6 +13,7 @@ import '../../data/services/json_serializer.dart';
 import 'asset_server_providers.dart';
 import 'connectivity_providers.dart';
 import 'content_providers.dart';
+import 'file_versions_provider.dart';
 
 /// Server path of the id counters file.
 const String idCountersApiPath = 'data/id_counters.json';
@@ -91,6 +93,9 @@ class ServerIdCountersSync {
   /// has no file (404) or sent no ETag.
   String? _etag;
 
+  /// The counters as last read, before this session's own were merged in.
+  IdCounters _onServer = IdCounters.zero;
+
   /// Whether the last read found the file; `null` before the first read.
   bool? _fileExists;
 
@@ -134,12 +139,14 @@ class ServerIdCountersSync {
       final server = JsonParser().parseIdCounters(result.body);
       if (epoch != _epoch) return false;
       _ref.read(contentStateProvider.notifier).mergeIdCounters(server);
+      _onServer = server;
       _etag = result.etag;
       _fileExists = true;
       _mergedAt = DateTime.now();
       return true;
     } on AssetServerException catch (e) {
       if (e.statusCode == 404 && epoch == _epoch) {
+        _onServer = IdCounters.zero;
         _etag = null;
         _fileExists = false;
         _mergedAt = DateTime.now();
@@ -214,6 +221,76 @@ class ServerIdCountersSync {
       }
       throw _busy();
     });
+  }
+
+  /// Reserves the ids this session issued while disconnected, and gives new
+  /// ones to those the server had already used. Returns how many items were
+  /// renumbered. Run it before the work is saved.
+  ///
+  /// Throws like [reserveIds]; nothing is renumbered then.
+  Future<int> settleLocalIds() {
+    final notifier = _ref.read(contentStateProvider.notifier);
+    return _serialized(() async {
+      if (!notifier.hasLocalIds) return 0;
+      final unread = await _unreadIds();
+      for (var attempt = 0; attempt < _maxWriteAttempts; attempt++) {
+        await _mergeOrThrow(force: true);
+        final moves = notifier.planLocalIds(_onServer.atLeast(unread));
+        if (!await _tryWrite(_ref.read(contentStateProvider).idCounters)) {
+          continue;
+        }
+        return notifier.settleLocalIds(moves);
+      }
+      throw _busy();
+    });
+  }
+
+  /// Highest ids in the server's content when this tab never loaded it. The
+  /// counters normally cover them, unless their file is missing or outdated.
+  Future<IdCounters> _unreadIds() async {
+    if (_ref.read(fileVersionsProvider).tracked('data/series.json')) {
+      return IdCounters.zero;
+    }
+    final client = _ref.read(assetServerClientProvider);
+    final parser = JsonParser();
+    Future<List<T>> read<T>(
+        String path, List<T> Function(String) parse) async {
+      final String body;
+      try {
+        body = await client.getFileAsString(path);
+      } on AssetServerException catch (e) {
+        if (e.statusCode == 404) return const [];
+        rethrow;
+      }
+      try {
+        return parse(body);
+      } catch (_) {
+        // A broken file must not keep the rest of the work from being saved.
+        return const [];
+      }
+    }
+
+    final names = [
+      for (final entry in await client.listDirectory('data/content'))
+        if (entry.type == 'file' && entry.name.endsWith('.json')) entry.name,
+    ];
+    final (series, books, levels) = await (
+      read('data/series.json', parser.parseSeries),
+      read('data/books.json', parser.parseBooks),
+      Future.wait([
+        for (final name in names)
+          read('data/content/$name', parser.parseContentFile),
+      ]),
+    ).wait;
+    return ContentState(
+      series: series,
+      books: books,
+      contentFiles: {
+        for (var i = 0; i < names.length; i++) names[i]: levels[i],
+      },
+      rewards: const [],
+      hadiths: const [],
+    ).usedIds;
   }
 
   Future<void> _mergeOrThrow({required bool force}) async {

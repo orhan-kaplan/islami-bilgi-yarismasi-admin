@@ -51,8 +51,7 @@ class GameConfigAutoSaveController extends StateNotifier<GameConfigSaveStatus> {
 
   void _init() {
     _ref.listen(reconnectGateProvider, (previous, next) {
-      if (previous == ReconnectGate.reloading && next == ReconnectGate.open &&
-          hasPendingChange) {
+      if (next == ReconnectGate.open && hasPendingChange) {
         _scheduleSave();
       }
     });

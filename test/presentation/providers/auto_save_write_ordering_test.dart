@@ -17,6 +17,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/content_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
 
+import '../../helpers/file_versions.dart';
+
 // A4: one in-flight PUT per path, and the last write carries the latest state.
 // A16: a removed content file is only deleted once books.json may be saved.
 
@@ -97,6 +99,7 @@ void main() {
     requests = [];
     respond = (_) async => http.Response('{"success":true}', 200);
     container = ProviderContainer(overrides: [
+      replaceableFiles,
       assetServerClientProvider.overrideWithValue(AssetServerClient(
         client: MockClient((r) async {
           requests.add(r);

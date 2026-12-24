@@ -106,7 +106,8 @@ core ← data ← presentation
 3. Her dosya için 2 saniyelik debounce timer başlar
 4. Bağlantı ve reconnectGateProvider kayda izin veriyorsa → isSaveAllowedForFile() ile validasyon kontrolü
 5. Doğrulamadan geçen içerik dosya başına sırayla yazılır. Sunucudan okunan dosyada PUT + If-Match,
-   yokluğu bilinen dosyada POST kullanılır. Sunucuda hiç kontrol edilmemiş yerel dosya koşulsuz PUT ile yazılabilir.
+   yokluğu bilinen dosyada POST kullanılır. Hiç okunmamış dosya da POST ile yazılır, 409 gelirse karar yazara bırakılır.
+   Koşulsuz PUT yalnızca onaylanmış ZIP/JSON import'unun dosyalarında kullanılır.
    Yeni bir kitap veya içerik bağlantısı için önce güncel içerik dosyası sunucuda doğrulanır, ardından books.json yazılır.
 6. Başarılı kayıt → `mergeSavedFileIntoBaseline()` ile yalnızca o dosyanın dilimi `savedBaselineProvider`'a işlenir
 7. Diğer dosyalarda kayıt edilmemiş değişiklik varsa `isDirtyProvider` true kalır

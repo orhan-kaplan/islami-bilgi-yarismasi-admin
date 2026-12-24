@@ -219,6 +219,7 @@ class AutoLoadNotifier extends StateNotifier<AutoLoadStatus> {
       if (!mounted) return;
       _ref.read(fileVersionsProvider).replaceCatalog(versions);
       content.importContent(loadedState, firstNewQuestionId: first);
+      content.forgetLocalIds();
 
       // 7. Set saved baseline
       _ref.read(savedBaselineProvider.notifier).state = loadedState;

@@ -38,14 +38,18 @@ class ContentNotifier extends StateNotifier<ContentState> {
   /// those questions (see [missingQuestionIdCount]); numbering starts there
   /// unless the state's own counters are already higher.
   void importContent(ContentState newState, {int? firstNewQuestionId}) {
+    final count = missingQuestionIdCount(newState);
     if (firstNewQuestionId != null) {
       // The reserved range is consumed by this numbering.
-      final count = missingQuestionIdCount(newState);
       _reserved[IdKind.question]!.removeAll(
           [for (var i = 0; i < count; i++) firstNewQuestionId + i]);
     }
     final numbered = _withQuestionIds(newState, firstNewQuestionId);
     final used = numbered.usedIds;
+    if (firstNewQuestionId == null) {
+      _localIds[IdKind.question]!
+          .addAll([for (var i = 0; i < count; i++) used.question - i]);
+    }
     _initialUsedIds = (_initialUsedIds ?? IdCounters.zero).atLeast(used);
     state = numbered.copyWith(
       idCounters: numbered.idCounters.atLeast(used),
@@ -375,6 +379,7 @@ class ContentNotifier extends StateNotifier<ContentState> {
       return const [];
     }
     var next = nextQuestionId;
+    final firstLocal = next;
     final assigned = <int>[];
     final additions = <QuestionModel>[];
     for (final question in questions) {
@@ -388,6 +393,8 @@ class ContentNotifier extends StateNotifier<ContentState> {
       assigned.add(id);
       additions.add(question.copyWith(id: id));
     }
+    _localIds[IdKind.question]!
+        .addAll([for (var id = firstLocal; id < next; id++) id]);
     final updatedMap = Map<String, List<LevelModel>>.from(state.contentFiles);
     updatedMap[contentFile] = [
       for (final level in currentLevels)
@@ -608,11 +615,123 @@ class ContentNotifier extends StateNotifier<ContentState> {
   /// reserved for this session (the reservation is consumed); otherwise the
   /// next fresh id.
   int _keepOrNext(IdKind kind, int requested, {required bool inUse}) {
-    if (!inUse &&
-        (requested > _issued.of(kind) || _reserved[kind]!.remove(requested))) {
-      return requested;
+    if (!inUse && _reserved[kind]!.remove(requested)) return requested;
+    final id =
+        !inUse && requested > _issued.of(kind) ? requested : nextIdFor(kind);
+    _localIds[kind]!.add(id);
+    return id;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ids issued without the server
+  // ---------------------------------------------------------------------------
+
+  /// Ids issued from the local counters alone, so the server may have given
+  /// them to something else. `ServerIdCountersSync.settleLocalIds` replaces
+  /// those before the work is saved.
+  final Map<IdKind, Set<int>> _localIds = {
+    for (final kind in IdKind.values) kind: <int>{},
+  };
+
+  bool get hasLocalIds => _localIds.values.any((ids) => ids.isNotEmpty);
+
+  /// Treats the local ids as settled; with [imported], only the ones that
+  /// came with those files.
+  void forgetLocalIds([ContentState? imported]) {
+    if (imported == null) {
+      for (final ids in _localIds.values) {
+        ids.clear();
+      }
+      return;
     }
-    return nextIdFor(kind);
+    final levels = imported.contentFiles.values.expand((l) => l);
+    _localIds[IdKind.series]!.removeAll(imported.series.map((s) => s.id));
+    _localIds[IdKind.book]!.removeAll(imported.books.map((b) => b.id));
+    _localIds[IdKind.level]!.removeAll(levels.map((l) => l.id));
+    _localIds[IdKind.question]!
+        .removeAll(levels.expand((l) => l.questions).map((q) => q.id));
+  }
+
+  /// Picks an unused id for every local id at or below [taken], and raises
+  /// the counters over them so nothing else gets one meanwhile.
+  Map<IdKind, Map<int, int>> planLocalIds(IdCounters taken) {
+    mergeIdCounters(taken);
+    return {
+      for (final kind in IdKind.values)
+        kind: () {
+          var next = nextIdFor(kind);
+          final moves = {
+            for (final id in _localIds[kind]!.toList()..sort())
+              if (id <= taken.of(kind)) id: next++,
+          };
+          mergeIdCounters(IdCounters.only(kind, next - 1));
+          return moves;
+        }(),
+    };
+  }
+
+  /// Renumbers by the [moves] of [planLocalIds], references and
+  /// `book_<id>.json` names included. Returns how many items got a new id.
+  int settleLocalIds(Map<IdKind, Map<int, int>> moves) {
+    forgetLocalIds();
+    var moved = 0;
+    int own(IdKind kind, int id) {
+      final to = moves[kind]![id];
+      if (to != null) moved++;
+      return to ?? id;
+    }
+
+    int ref(IdKind kind, int id) => moves[kind]![id] ?? id;
+
+    // Auto-save compares slices by identity: a rebuilt but equal list would
+    // queue its file.
+    List<T> slice<T>(List<T> items, T Function(T) renumber) {
+      final next = [for (final item in items) renumber(item)];
+      return listEquals(next, items) ? items : next;
+    }
+
+    final renamed = <String, String>{};
+    final books = slice(state.books, (b) {
+      final id = own(IdKind.book, b.id);
+      final file = 'book_$id.json';
+      if (id != b.id &&
+          b.contentFile == 'book_${b.id}.json' &&
+          !state.contentFiles.containsKey(file)) {
+        renamed[b.contentFile] = file;
+      }
+      return b.copyWith(
+        id: id,
+        seriesId: ref(IdKind.series, b.seriesId),
+        contentFile: renamed[b.contentFile],
+      );
+    });
+    final next = state.copyWith(
+      series: slice(
+          state.series, (s) => s.copyWith(id: own(IdKind.series, s.id))),
+      books: books,
+      contentFiles: {
+        for (final MapEntry(:key, :value) in state.contentFiles.entries)
+          renamed[key] ?? key: slice(
+            value,
+            (l) => l.copyWith(
+              id: own(IdKind.level, l.id),
+              bookId: ref(IdKind.book, l.bookId),
+              questions: slice(
+                l.questions,
+                (q) => q.id == null
+                    ? q
+                    : q.copyWith(id: own(IdKind.question, q.id!)),
+              ),
+            ),
+          ),
+      },
+      rewards: slice(
+          state.rewards,
+          (r) =>
+              r.copyWith(unlockBookId: ref(IdKind.book, r.unlockBookId))),
+    );
+    if (moved > 0) state = next;
+    return moved;
   }
 
   /// Highest issued ids, including any present in an unmutated constructor state.

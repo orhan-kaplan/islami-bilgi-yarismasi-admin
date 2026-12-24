@@ -2,12 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../providers/auto_load_providers.dart';
 import '../providers/auto_save_providers.dart';
 import '../providers/connectivity_providers.dart';
 import '../providers/content_providers.dart';
-import '../providers/feedback_content_providers.dart';
-import '../providers/game_config_providers.dart';
 import '../providers/history_providers.dart';
 import '../providers/reconnect_gate_provider.dart';
 import '../screens/dashboard/dashboard_screen.dart';
@@ -77,38 +74,18 @@ class _AppShellState extends ConsumerState<AppShell> {
       gate.state = ReconnectGate.dismissed;
       return;
     }
-    if (choice == _ReconnectChoice.save) {
-      gate.state = ReconnectGate.open;
-      await saveAllToServerWithFeedback(
-        context,
-        ref,
-        startMessage: 'Saving changes to server...',
-      );
+    if (choice == _ReconnectChoice.reload) {
+      await reloadAllFromServer(context, ref);
       return;
     }
-
-    gate.state = ReconnectGate.reloading;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Reloading content from server...'),
-        duration: Duration(seconds: 2),
-      ),
+    // Saving opens the gate. Until it does, and if the author backs out,
+    // auto-save stays paused.
+    gate.state = ReconnectGate.dismissed;
+    await saveAllToServerWithFeedback(
+      context,
+      ref,
+      startMessage: 'Saving changes to server...',
     );
-    await Future.wait([
-      ref.read(autoLoadProvider.notifier).performAutoLoad(force: true),
-      ref.read(feedbackLoadProvider.notifier).performLoad(force: true),
-      ref.read(gameConfigLoadProvider.notifier).performLoad(force: true),
-    ]);
-    if (!mounted) return;
-    final failed = ref.read(autoLoadProvider) != AutoLoadStatus.loaded ||
-        ref.read(feedbackLoadProvider) == FeedbackLoadStatus.failed ||
-        ref.read(gameConfigLoadProvider) == GameConfigLoadStatus.failed;
-    gate.state = failed ? ReconnectGate.dismissed : ReconnectGate.open;
-    if (failed) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Reload incomplete. Auto-save remains paused.'),
-      ));
-    }
   }
 
   @override

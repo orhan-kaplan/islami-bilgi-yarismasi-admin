@@ -13,6 +13,7 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/feedback_con
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/save_failure_providers.dart';
 
 import '../../helpers/fake_asset_server.dart';
+import '../../helpers/file_versions.dart';
 
 /// The mobile app shows a feedback title and message as they are, so a card
 /// that was added but never filled must not reach `feedback.json`.
@@ -79,6 +80,7 @@ void main() {
     Future<void> addBlank(WidgetTester tester) async {
       server = FakeAssetServer()..seed(_path, _shipped());
       container = ProviderContainer(overrides: [
+        replaceableFiles,
         assetServerClientProvider
             .overrideWithValue(AssetServerClient(client: server.client)),
         isServerConnectedProvider.overrideWithValue(true),

@@ -16,6 +16,7 @@ import '../../providers/connectivity_providers.dart';
 import '../../providers/content_providers.dart';
 import '../../providers/dashboard_providers.dart';
 import '../../providers/feedback_content_providers.dart';
+import '../../providers/file_versions_provider.dart';
 import '../../providers/game_config_providers.dart';
 import '../../providers/history_providers.dart';
 import '../../providers/id_counters_sync_providers.dart';
@@ -735,11 +736,14 @@ class DashboardScreen extends ConsumerWidget {
       ref.read(autoLoadProvider.notifier).markSessionLoaded();
     }
 
+    final versions = ref.read(fileVersionsProvider);
     if (importedFeedback != null) {
+      versions.allowReplace('data/feedback.json');
       ref.read(feedbackLoadProvider.notifier).markLoaded();
       ref.read(feedbackContentProvider.notifier).importContent(importedFeedback);
     }
     if (importedGameConfig != null) {
+      versions.allowReplace('data/game_config.json');
       ref.read(gameConfigLoadProvider.notifier).markLoaded();
       ref.read(gameConfigProvider.notifier).importContent(importedGameConfig);
     }
@@ -747,12 +751,17 @@ class DashboardScreen extends ConsumerWidget {
     ref
         .read(contentStateProvider.notifier)
         .importContent(mergedState, firstNewQuestionId: firstNewQuestionId);
+    ref.read(contentStateProvider.notifier).forgetLocalIds(importedState);
     if (!ref.read(isServerConnectedProvider)) {
       ref.read(savedBaselineProvider.notifier).state = mergedState;
     }
     ref.read(historyProvider.notifier).clear();
     ref.read(recentEditsProvider.notifier).clear();
-    ref.read(autoSaveControllerProvider.notifier).queueAllFiles();
+    ref.read(autoSaveControllerProvider.notifier).queueAllFiles(imported: [
+      for (final name in ['series', 'books', 'rewards', 'hadiths'])
+        if (providedFiles.contains('$name.json')) 'data/$name.json',
+      for (final name in importedState.contentFiles.keys) 'data/content/$name',
+    ]);
 
     if (!context.mounted) return;
 

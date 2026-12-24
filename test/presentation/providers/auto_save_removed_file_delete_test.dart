@@ -16,6 +16,7 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/content_prov
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
 
 import '../../helpers/fake_asset_server.dart';
+import '../../helpers/file_versions.dart';
 
 // Review follow-up 4 (A16) and nit 5a.
 
@@ -96,6 +97,7 @@ void main() {
       ..seed('data/books.json', '[]')
       ..seed('data/content/book_2.json', '{"levels":[]}');
     container = ProviderContainer(overrides: [
+      replaceableFiles,
       assetServerClientProvider
           .overrideWithValue(AssetServerClient(client: server.client)),
       isServerConnectedProvider.overrideWithValue(true),

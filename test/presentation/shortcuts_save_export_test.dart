@@ -23,6 +23,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/feedback_con
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/router/app_router.dart';
 
+import '../helpers/file_versions.dart';
+
 // A5: the ZIP only carries feedback.json / game_config.json when they were
 // loaded; an unloaded (empty) feedback state used to block every offline export.
 // A9: Ctrl/Cmd+E downloads a ZIP; while connected that must not move the
@@ -125,6 +127,7 @@ void main() {
     late ProviderContainer container;
     await tester.pumpWidget(ProviderScope(
       overrides: [
+        replaceableFiles,
         assetServerClientProvider.overrideWithValue(AssetServerClient(
           client: MockClient((r) async {
             if (r.method == 'PUT') {

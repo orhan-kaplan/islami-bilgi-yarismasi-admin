@@ -457,7 +457,7 @@ Sunucudan gelebilecek, istemci tarafında anlamı olan durumlar:
 | 409 | `createFile` için dosya zaten var; `syncPubspec` için pubspec.yaml'da `- assets/images/` çapa satırı yok (dosya değiştirilmedi) |
 | 415 | Uzantı, hedef dizin için izinli listede değil |
 
-İçerik, feedback ve oyun ayarlarını kaydederken `FileVersions` okunan dosyanın `ETag` değerini `ifMatch` olarak geçirir. İzlenen dosyanın etiketi eksikse istemci isteği göndermeden `AssetServerException(428, ...)` üretir. Sunucuda bulunmadığı bilinen dosyalar için `createFile` kullanılır.
+İçerik, feedback ve oyun ayarlarını kaydederken `FileVersions` okunan dosyanın `ETag` değerini `ifMatch` olarak geçirir. İzlenen dosyanın etiketi eksikse istemci isteği göndermeden `AssetServerException(428, ...)` üretir. Sunucuda bulunmadığı bilinen veya hiç okunmamış dosyalar için `createFile` kullanılır. Koşulsuz `putFile` yalnızca onaylanmış import dosyalarına uygulanır.
 
 ---
 

@@ -113,7 +113,7 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
     _ref.read(serverIdCountersSyncProvider);
 
     _ref.listen(reconnectGateProvider, (previous, next) {
-      if (previous == ReconnectGate.reloading && next == ReconnectGate.open) {
+      if (next == ReconnectGate.open) {
         for (final path in _pendingFiles.toList()) {
           if (!_rejectedFiles.contains(path)) _scheduleDebouncedSave(path);
         }
@@ -350,6 +350,7 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
         // server counters are never lowered.
         final counters =
             await _ref.read(serverIdCountersSyncProvider).writeCounters();
+        _ref.read(contentStateProvider.notifier).forgetLocalIds();
         written = contentState.copyWith(idCounters: counters);
         _mergeSavedFileIntoBaseline(apiPath, written);
       } else if (await _writeFile(client, apiPath, contentState)) {
@@ -521,10 +522,32 @@ class AutoSaveController extends StateNotifier<SaveStatus> {
   /// the empty tree becomes the baseline: every file then reads unsaved until
   /// it is written, and clean once all of them are, instead of staying
   /// "unsaved" for good.
-  void queueAllFiles() {
-    for (final path in _queueAll()) {
+  ///
+  /// [imported] are the files the author confirmed importing (by default the
+  /// whole tree); they replace whatever the server holds at those paths.
+  void queueAllFiles({Iterable<String>? imported}) {
+    final paths = _queueAll();
+    (imported ?? paths).forEach(_ref.read(fileVersionsProvider).allowReplace);
+    for (final path in paths) {
       _scheduleDebouncedSave(path);
     }
+  }
+
+  /// The files [flushPendingSaves] would write now that the server may
+  /// already hold without this tab ever having read them.
+  Iterable<String> unreadTargets({bool allFiles = false}) {
+    final current = _ref.read(contentStateProvider);
+    final issues = _ref.read(validationResultsProvider);
+    final versions = _ref.read(fileVersionsProvider);
+    return {
+      ..._pendingFiles,
+      if (allFiles) ...getChangedFiles(ContentState.empty(), current),
+    }.where((path) =>
+        // The counters are always read and merged before they are written.
+        path != idCountersApiPath &&
+        versions.mayHideUnread(path) &&
+        !_isRemovedContentFile(path, current) &&
+        _isWriteAllowed(path, issues));
   }
 
   List<String> _queueAll() {

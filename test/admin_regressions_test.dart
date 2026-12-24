@@ -33,6 +33,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/validation_p
 import 'package:islami_bilgi_yarismasi_admin/presentation/screens/explorer/content_explorer_screen.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/widgets/forms/question_form.dart';
 
+import 'helpers/file_versions.dart';
+
 FeedbackContentState _validFeedbackState({
   String profileImage = 'images/seed/profile_icon_seed.webp',
 }) {
@@ -180,6 +182,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',
@@ -319,6 +322,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',
@@ -405,6 +409,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',
@@ -516,6 +521,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',
@@ -594,6 +600,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           isServerConnectedProvider.overrideWithValue(false),
         ],
       );
@@ -715,6 +722,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           isServerConnectedProvider.overrideWithValue(false),
         ],
       );

@@ -11,6 +11,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/game_config_auto_save_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/game_config_providers.dart';
 
+import '../../helpers/file_versions.dart';
+
 class _AlreadyLoadedGameConfigLoad extends GameConfigLoadNotifier {
   _AlreadyLoadedGameConfigLoad(super.ref) {
     state = GameConfigLoadStatus.loaded;
@@ -29,6 +31,7 @@ void main() {
     }) {
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',

@@ -14,6 +14,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/content_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
 
+import '../../helpers/file_versions.dart';
+
 ContentState _validState({
   String seriesName = 'Series',
   String bookTitle = 'Book',
@@ -119,6 +121,7 @@ void main() {
       final initial = _validState();
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',
@@ -216,6 +219,7 @@ void main() {
       final state = initial ?? _validState();
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',
@@ -366,6 +370,7 @@ void main() {
       final initial = _twoBookState();
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',

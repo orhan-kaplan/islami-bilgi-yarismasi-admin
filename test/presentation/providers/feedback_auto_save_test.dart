@@ -11,6 +11,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/feedback_auto_save_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/feedback_content_providers.dart';
 
+import '../../helpers/file_versions.dart';
+
 /// A valid FeedbackContentState with all required subcategories populated.
 FeedbackContentState _createValidState() {
   FeedbackMessageModel msg(String title) => FeedbackMessageModel(
@@ -82,6 +84,7 @@ void main() {
     }) {
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',
@@ -479,6 +482,7 @@ void main() {
     ProviderContainer createEmptyContainer({required http.Client mockClient}) {
       final container = ProviderContainer(
         overrides: [
+          replaceableFiles,
           assetServerClientProvider.overrideWithValue(
             AssetServerClient(
               baseUrl: 'http://localhost:8080',

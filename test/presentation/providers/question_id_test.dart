@@ -18,6 +18,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/content_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
 
+import '../../helpers/file_versions.dart';
+
 // The mobile app keys learned items, favorites and backups by question id and
 // syncs content updates into installed databases by it, so every question
 // needs a stable, globally unique id that survives edits and reorders.
@@ -208,6 +210,7 @@ void main() {
     final puts = <http.Request>[];
     final container = ProviderContainer(
       overrides: [
+        replaceableFiles,
         assetServerClientProvider.overrideWithValue(
           AssetServerClient(
             baseUrl: 'http://localhost:8080',

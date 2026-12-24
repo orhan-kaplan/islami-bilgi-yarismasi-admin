@@ -15,6 +15,8 @@ import 'package:islami_bilgi_yarismasi_admin/presentation/providers/connectivity
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/content_providers.dart';
 import 'package:islami_bilgi_yarismasi_admin/presentation/providers/history_providers.dart';
 
+import '../../helpers/file_versions.dart';
+
 // A2: two tabs / two writers share data/id_counters.json. The admin merged the
 // server counters once per connection, then PUT unconditionally, so a tab that
 // connected earlier lowered what the other tab had recorded since.
@@ -106,6 +108,7 @@ void main() {
       return http.Response('{"error":"nf"}', 404);
     });
     container = ProviderContainer(overrides: [
+      replaceableFiles,
       assetServerClientProvider
           .overrideWithValue(AssetServerClient(client: mock)),
       serverConnectivityProvider

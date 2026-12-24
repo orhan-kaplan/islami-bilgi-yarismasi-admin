@@ -24,6 +24,13 @@ class FileVersions {
 
   final _tags = <String, String?>{};
   final _missing = <String>{};
+
+  /// Files the author agreed to replace although this tab never read them,
+  /// with the version they agreed to (`null` for an import: any version).
+  final _replaceable = <String, String?>{};
+
+  /// Paths thought to be free where a create found a file.
+  final _taken = <String>{};
   bool _catalogLoaded = false;
 
   bool tracked(String path) => _tags.containsKey(path) || _absent(path);
@@ -34,8 +41,19 @@ class FileVersions {
           path.startsWith('data/content/') &&
           !_tags.containsKey(path));
 
+  /// Whether the server may hold a file at [path] that this tab never read
+  /// and the author did not agree to replace.
+  bool mayHideUnread(String path) =>
+      !_tags.containsKey(path) &&
+      !_replaceable.containsKey(path) &&
+      (_taken.contains(path) || !_absent(path));
+
+  void allowReplace(String path, [String? etag]) => _replaceable[path] = etag;
+
   void loaded(String path, String? etag) {
     _missing.remove(path);
+    _taken.remove(path);
+    _replaceable.remove(path);
     _tags[path] = etag;
   }
 
@@ -48,15 +66,18 @@ class FileVersions {
   void replaceCatalog(Map<String, String?> versions) {
     _tags.removeWhere((path, _) => path.startsWith('data/content/'));
     _missing.removeWhere((path) => path.startsWith('data/content/'));
+    _taken.removeWhere((path) => path.startsWith('data/content/'));
+    _replaceable.removeWhere((path, _) => path.startsWith('data/content/'));
     versions.forEach(loaded);
     _catalogLoaded = true;
   }
 
   String? _precondition(String path) {
+    if (!_tags.containsKey(path)) return _replaceable[path];
     final tag = _tags[path];
-    // An explicit local import may have no server snapshot. Once a file
-    // has been read, losing its version must never downgrade to a blind PUT.
-    if (_tags.containsKey(path) && (tag == null || tag.isEmpty)) {
+    // Once a file has been read, losing its version must never downgrade to
+    // a blind PUT.
+    if (tag == null || tag.isEmpty) {
       throw AssetServerException(
         428,
         'Missing file version. Reload from a server that exposes ETag.',
@@ -65,16 +86,33 @@ class FileVersions {
     return tag;
   }
 
+  /// Writes [path] without ever replacing a file blindly: a PUT carries the
+  /// version this tab read or the author agreed to replace, anything else is
+  /// a create. Only a confirmed import replaces a file unconditionally.
   Future<void> write(
     AssetServerClient client,
     String path,
     Uint8List bytes,
   ) async {
-    final create = _absent(path);
-    final etag = create
-        ? await client.createFile(path, bytes)
-        : await client.putFile(path, bytes, ifMatch: _precondition(path));
-    if (etag != null || tracked(path)) loaded(path, etag);
+    final replace = _tags.containsKey(path) ||
+        (_replaceable.containsKey(path) &&
+            (_taken.contains(path) || !_absent(path)));
+    try {
+      final etag = replace
+          ? await client.putFile(path, bytes, ifMatch: _precondition(path))
+          : await client.createFile(path, bytes);
+      if (etag != null || !replace || tracked(path)) loaded(path, etag);
+    } on AssetServerException catch (e) {
+      // The version the author agreed to replace is gone: ask again.
+      if (e.statusCode == 412) _replaceable.remove(path);
+      if (replace || e.statusCode != 409) rethrow;
+      _taken.add(path);
+      throw AssetServerException(
+        409,
+        'The server already has this file and this tab never loaded it. '
+        'Save manually to choose which version to keep.',
+      );
+    }
   }
 
   Future<void> delete(AssetServerClient client, String path) async {

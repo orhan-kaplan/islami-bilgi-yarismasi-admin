@@ -68,9 +68,18 @@ Unsaved changes varken tarayıcı sekmesini kapatmaya çalışıldığında nati
 
 Kaydedilmemiş değişiklikler veya sunucuyla eşitlenmemiş bir yerel oturum varsa "Server Reconnected" açılır. Karar verilene kadar içerik, feedback ve oyun ayarları için hem otomatik kayıt hem sunucuya elle kayıt bekletilir.
 
-- **Save to Server** bekleyen değişiklikleri üç kanalda kaydeder. Sunucudaki durumu bilinmeyen bir dosya için ZIP’ten gelen içerik aynı yoldaki verilerin üzerine yazılabilir.
+- **Save to Server** bekleyen değişiklikleri üç kanalda kaydeder. Onaylanmış bir ZIP/JSON import'unun dosyaları aynı yoldaki verilerin üzerine yazılır. Bu sekmenin hiç okumadığı diğer dosyalar için aşağıdaki soru açılır.
 - **Dismiss** yerel düzenlemeleri korur. Sonraki düzenlemeler de dahil olmak üzere otomatik kayıt, bağlıyken Ctrl/Cmd+S ile elle kayıt başlatılana kadar duraklar.
 - **Reload from Server** devam eden yazmaların bitmesini bekler. Başarıyla yüklenen her kanalda sunucudaki veri yerel taslağın yerini alır. Yükleme kısmen başarısız olursa "Reload incomplete. Auto-save remains paused." görünür. Başarısız kanaldaki bekleyen değişiklikler korunur.
+
+**Hiç okunmamış dosyalar.** Sunucu açılmadan ya da yükleme başarısızken eklenen içerik sunucudaki dosyaları bilmez. Elle kayıt (Ctrl/Cmd+S ve "Save to Server") ilk dosyayı yazmadan önce yazacağı dosyaların tümünü denetler (`_prepareSave`, `save_export_actions.dart`). Dosyalardan biri okunamazsa hiçbir şey yazılmaz. Sunucuda zaten bulunanlar varsa "Files Already on the Server" onları listeler:
+
+- **Cancel** hiçbir şey yazmaz, çalışma panelde kalır.
+- **Export ZIP** dialogu kapatmadan yedek indirir.
+- **Reload from Server** sekmede eklenen her şeyi siler ve sunucudaki içeriği yükler. Yükleme başarısız olursa yerel çalışma korunur.
+- **Replace Server Files** listelenen dosyaları yalnızca bu sekmedeki kayıtlarla değiştirir. Dosya bu sırada değiştiyse yazma 412 ile durur ve sonraki elle kayıt yeniden sorar.
+
+Aynı adımda, bağlantı yokken verilen ID'lerden sunucunun daha önce kullandıkları yenileriyle değiştirilir (`ServerIdCountersSync.settleLocalIds`). "Replace" seçilse de eski ID'ler yeni kayıtlara verilmez. ID değişirse undo geçmişi, son düzenlemeler ve Explorer seçimi temizlenir, mesaj kaç kaydın değiştiğini söyler. Explorer'da kaydedilmemiş bir form açıksa kayıt başlamaz.
 
 ### Navigasyon
 
