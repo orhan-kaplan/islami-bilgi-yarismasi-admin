@@ -368,4 +368,33 @@ void main() {
       isNot(Colors.green.withValues(alpha: 0.15)),
     );
   });
+
+  testWidgets('a time slot gap is a warning in its section, not a save error',
+      (tester) async {
+    const base = GameConfigState.defaults;
+    const warning =
+        'No slot covers 10:00 – 11:00. The app uses "teheccud" there.';
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No slot covers'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    await tester.pumpWidget(app(
+      initial: base.copyWith(timeSlots: [
+        for (final s in base.timeSlots)
+          s.key == 'morning' ? s.copyWith(endMinutes: 600) : s,
+      ]),
+    ));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.ancestor(
+            of: find.text('Clock ranges behind the dashboard greeting.'),
+            matching: find.byType(Card)),
+        matching: find.text(warning),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text(blockedErrorHeader), findsNothing);
+  });
 }

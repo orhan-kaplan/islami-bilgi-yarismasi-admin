@@ -630,12 +630,13 @@ class PreviewResultServerError extends PreviewResult { final String message; }
 
 `GameConfigState` üzerinde yapısal/semantik kuralları kontrol eder — `ContentValidator`'ın game_config.json karşılığı. Game Config ekranında ve `gameConfigAutoSaveProvider` tarafından kayıt öncesi gate olarak kullanılır (`game_config_auto_save_providers.dart`).
 
-`ContentValidator.validateAll`'dan farklı olarak `ValidationIssue`/severity üretmez: dönen her string bloklayıcıdır, warning-level bir ayrım yoktur. `SaveGating` de kullanmaz — auto-save controller listenin boş olup olmadığına doğrudan bakar. Bu kanalın hataları `validationResultsProvider`/`healthScoreProvider`'a girmez; yalnızca kendi ekranını ve kendi auto-save'ini gate'ler. Tek bağ ters yöndedir: `validationResultsProvider` game config'ten yalnızca `quiz.lives` değerini okur (11.7 uyarısı için), dolayısıyla `lives` değişimi içerik health score'unu etkileyebilir. Lottie kısa-yol kontrolü için `feedback_validator.dart`'taki `isValidLottieShortPath`'i paylaşır.
+`ContentValidator.validateAll`'dan farklı olarak `ValidationIssue`/severity üretmez: dönen her string bloklayıcıdır. Bloklamayan tek denetim ayrı fonksiyondadır (`timeSlotWarnings`, kural 11.9). `SaveGating` de kullanmaz — auto-save controller listenin boş olup olmadığına doğrudan bakar. Bu kanalın hataları `validationResultsProvider`/`healthScoreProvider`'a girmez; yalnızca kendi ekranını ve kendi auto-save'ini gate'ler. Tek bağ ters yöndedir: `validationResultsProvider` game config'ten yalnızca `quiz.lives` değerini okur (11.7 uyarısı için), dolayısıyla `lives` değişimi içerik health score'unu etkileyebilir. Lottie kısa-yol kontrolü için `feedback_validator.dart`'taki `isValidLottieShortPath`'i paylaşır.
 
 ### Ana Metot
 
 ```dart
 List<String> validateGameConfigData(GameConfigState state)
+List<String> timeSlotWarnings(GameConfigState state) // kaydı bloklamaz
 ```
 
 ### Kullanım Yeri

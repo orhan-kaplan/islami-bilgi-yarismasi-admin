@@ -648,6 +648,7 @@ class _GameConfigFormState extends ConsumerState<_GameConfigForm> {
 
       // Time slots
       section(4, [
+        for (final warning in timeSlotWarnings(state)) _WarningLine(warning),
         for (var i = 0; i < state.timeSlots.length; i++)
           _TimeSlotRow(
             slot: state.timeSlots[i],
@@ -1068,6 +1069,29 @@ class _Section extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A validator finding that does not block saving.
+class _WarningLine extends StatelessWidget {
+  const _WarningLine(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.adminColors.warning;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 20, color: color),
+          const SizedBox(width: 8),
+          Expanded(child: Text(message, style: TextStyle(color: color))),
+        ],
       ),
     );
   }

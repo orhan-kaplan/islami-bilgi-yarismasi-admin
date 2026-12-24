@@ -402,7 +402,7 @@ Her bölüm ikon + tek satırlık açıklama taşıyan bir kart; bölüme ait va
 
 Debounced auto-save (`data/game_config.json`). Validasyon hatası kaydı bloklar; hata listesi ekranın üstünde kaydırılabilir bir banner'da (tema error token'ları) gösterilir.
 
-Sayısal alanlar parse edilemeyen veya boş girişi sessizce yutmaz — alan altında hata gösterir ve kayıtlı değer korunur. 0–1 aralığındaki accuracy alanları suffix'te yüzde karşılığını gösterir; lottie alanları `assets/lottie/` önekini salt görsel olarak taşır (değere yazılmaz, yazılırsa validasyon hata verir). Routing listesi numaralandırılmıştır ve "ilk eşleşen kazanır" notunu taşır; öğrenilen bantlar `≥`/`>` kuralını, saat dilimleri de aralığı satır başlığında özetler.
+Sayısal alanlar parse edilemeyen veya boş girişi sessizce yutmaz — alan altında hata gösterir ve kayıtlı değer korunur. 0–1 aralığındaki accuracy alanları suffix'te yüzde karşılığını gösterir; lottie alanları `assets/lottie/` önekini salt görsel olarak taşır (değere yazılmaz, yazılırsa validasyon hata verir). Routing listesi numaralandırılmıştır ve "ilk eşleşen kazanır" notunu taşır; öğrenilen bantlar `≥`/`>` kuralını, saat dilimleri de aralığı satır başlığında özetler. Günün boşta kalan veya çakışan aralıkları Time slots bölümünün üstünde uyarı olarak adlandırılır (kural 11.9) ve kaydı bloklamaz.
 
 AppBar chip'i bağlantı kopukken "Saved" demez; bekleyen değişiklik varsa "Offline — not saved" gösterir. Chip renkleri tema token'larından gelir — "Saved" için `AdminSemanticColors.success`, hata için `colorScheme.error` (eskiden sabit `Colors.green`/`Colors.grey` idi).
 

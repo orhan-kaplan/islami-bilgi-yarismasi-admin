@@ -59,6 +59,14 @@ Warning-level kurallar **export'u bloklamaz**. Tavsiye niteliğindedir. Kural 11
 | `11.7` | Level shorter than lives | Yalnızca `0 < soru sayısı < quiz.lives` olduğunda uyarı çıkar. Oyuncu tüm soruları yanlış yanıtladığında bile en az bir canı kalır. Boş bölüm için yalnızca 11.5 geçerlidir. Soru sayısı can sayısına eşit veya daha fazlaysa ya da `validateAll` çağrısında `lives` yoksa 11.7 uyarısı çıkmaz. `validationResultsProvider` bu değeri `game_config.json` dosyasından iletir. `ZipExporter` değeri iletmez. | `content/book_1.json` | `$.levels[0].questions` |
 | `11.8` | Book without reward | Hiçbir ödülün `unlock_book_id`'si göstermediği kitap: kitabı bitirmek rozet açmaz. Yeni kitabın ödülü oluşturulana kadar ödülü olmadığı için hata değil uyarıdır | `books.json` | `$[2]` |
 
+### `game_config.json` uyarısı — `ContentValidator`'ın dışında
+
+| ID | Kural Adı | Açıklama | Metin örneği |
+|---|-----------|----------|--------------|
+| `11.9` | Time slots cover the day once | Saat dilimleri günün her dakikasını tam bir kez kapsamalı. `timeSlotWarnings()` boşta kalan ve çakışan aralıkları gece yarısını aşanlar dahil adlandırır. Mobil uygulama çakışmada listedeki ilk dilimi, boşlukta son dilimi kullanır. Sınır taşımak iki alanı sırayla değiştirdiği için hata değil uyarıdır | `No slot covers 10:00 – 11:00. The app uses "teheccud" there.` |
+
+Uyarı yalnızca Game Config ekranının Time slots bölümünde görünür. Kaydı ve ZIP export'u bloklamaz, health score'a girmez. Başlangıcı ve bitişi aynı olan dilim zaten hatadır; düzeltilene kadar 11.9 hesaplanmaz.
+
 ### Missing asset file kontrolü — `ContentValidator`'ın dışında
 
 `11.3` kuralını `assetInspectionProvider` (`lib/presentation/providers/validation_providers.dart`) sunucuya bağlıyken çalıştırır. `contentStateProvider` ve `feedbackContentProvider` üzerindeki görsel yolu imzalarını izler, klasörleri paralel listeler. Eksik görseli kullanan **her** kaynak dosya için uyarı üretir.

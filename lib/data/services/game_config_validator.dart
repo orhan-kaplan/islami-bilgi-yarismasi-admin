@@ -241,3 +241,38 @@ List<String> validateGameConfigData(GameConfigState state) {
 
   return errors;
 }
+
+/// Rule 11.9: clock ranges no time slot covers, or more than one does.
+///
+/// Not part of [validateGameConfigData] because it must not block saving:
+/// moving a boundary edits two slots, one after the other. Ranges may run
+/// over midnight. The app takes the first matching slot, or the last one in
+/// the list when none matches (`GameConfig.timeSlotForMinutes`).
+List<String> timeSlotWarnings(GameConfigState state) {
+  final slots = state.timeSlots;
+  // An empty list or an empty slot is already an error.
+  if (slots.isEmpty || slots.any((s) => s.startMinutes == s.endMinutes)) {
+    return const [];
+  }
+  String slotsAt(int minute) => [
+        for (final slot in slots)
+          if (slot.contains(minute)) '"${slot.key}"',
+      ].join(' and ');
+
+  final starts = {
+    for (final s in slots) ...[s.startMinutes, s.endMinutes],
+  }.where((m) => slotsAt(m) != slotsAt((m - 1) % 1440)).toList()
+    ..sort();
+  final warnings = <String>[];
+  for (var i = 0; i < starts.length; i++) {
+    final covering = slots.where((s) => s.contains(starts[i])).toList();
+    if (covering.length == 1) continue;
+    final range = '${formatGameConfigHhMm(starts[i])} – '
+        '${formatGameConfigHhMm(starts[(i + 1) % starts.length])}';
+    warnings.add(covering.isEmpty
+        ? 'No slot covers $range. The app uses "${slots.last.key}" there.'
+        : '$range is in ${slotsAt(starts[i])}. The app uses '
+            '"${covering.first.key}".');
+  }
+  return warnings;
+}

@@ -285,4 +285,71 @@ void main() {
       );
     });
   });
+
+  // 11.9
+  group('timeSlotWarnings', () {
+    List<String> warnings(Map<String, (int?, int?)> changes) =>
+        timeSlotWarnings(GameConfigState.defaults.copyWith(timeSlots: [
+          for (final s in GameConfigState.defaults.timeSlots)
+            s.copyWith(
+              startMinutes: changes[s.key]?.$1,
+              endMinutes: changes[s.key]?.$2,
+            ),
+        ]));
+
+    test('the defaults cover the day once', () {
+      expect(warnings({}), isEmpty);
+    });
+
+    test('names an uncovered range', () {
+      expect(warnings({'morning': (null, 600)}), [
+        'No slot covers 10:00 – 11:00. The app uses "teheccud" there.',
+      ]);
+    });
+
+    test('names an overlapping range and its slots', () {
+      expect(warnings({'seher': (null, 450)}), [
+        '07:00 – 07:30 is in "seher" and "morning". The app uses "seher".',
+      ]);
+    });
+
+    test('reports a gap across midnight as one range', () {
+      expect(warnings({'evening': (null, 1410), 'night': (30, 120)}), [
+        'No slot covers 23:30 – 00:30. The app uses "teheccud" there.',
+      ]);
+    });
+
+    test('reports an overlap across midnight as one range', () {
+      expect(warnings({'evening': (null, 60)}), [
+        '23:00 – 01:00 is in "evening" and "night". The app uses "evening".',
+      ]);
+    });
+
+    test('a gap ending at midnight ends at 00:00', () {
+      expect(warnings({'night': (0, 120)}), [
+        'No slot covers 23:00 – 00:00. The app uses "teheccud" there.',
+      ]);
+    });
+
+    test('lists every range in clock order', () {
+      expect(warnings({'seher': (null, 450), 'noon': (720, null)}), [
+        '07:00 – 07:30 is in "seher" and "morning". The app uses "seher".',
+        'No slot covers 11:00 – 12:00. The app uses "teheccud" there.',
+      ]);
+    });
+
+    test('a slot whose start equals its end is left to the error', () {
+      expect(warnings({'noon': (660, 660)}), isEmpty);
+    });
+
+    test('does not block saving', () {
+      const base = GameConfigState.defaults;
+      final gap = base.copyWith(timeSlots: [
+        base.timeSlots.first.copyWith(endMinutes: 400),
+        ...base.timeSlots.skip(1),
+      ]);
+      expect(timeSlotWarnings(gap), hasLength(1));
+      expect(validateGameConfigData(gap), isEmpty);
+    });
+  });
 }
