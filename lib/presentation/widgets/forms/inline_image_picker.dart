@@ -1,12 +1,15 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/services/asset_path_utils.dart';
+import '../../../data/services/asset_reference_detector.dart';
 import '../../../data/services/asset_server_client.dart';
 import '../../providers/asset_list_providers.dart';
 import '../../providers/asset_server_providers.dart';
 import '../../providers/connectivity_providers.dart';
+import '../../providers/content_providers.dart';
 import '../../../core/constants/asset_server_config.dart';
 
 /// Where a new upload goes: an API directory and an optional target name
@@ -264,7 +267,15 @@ class _InlineImagePickerState extends ConsumerState<InlineImagePicker> {
           if (e.statusCode == 409) {
             // File already exists — overwrite silently for standard names
             if (targetFileName != null) {
-              await client.putFile(apiPath, file.bytes!);
+              // A standard name follows the id or book choice of the form, so
+              // it can be another record's image (a moved reward keeps its old
+              // file). The record being edited has no image yet on this path.
+              if (AssetReferenceDetector.isReferenced(
+                  container.read(contentStateProvider), apiPath)) {
+                apiPath = await _createSuffixed(client, apiPath, file.bytes!);
+              } else {
+                await client.putFile(apiPath, file.bytes!);
+              }
             } else {
               // Prompt user for non-standard names
               if (!mounted) return;
@@ -272,16 +283,7 @@ class _InlineImagePickerState extends ConsumerState<InlineImagePicker> {
               if (action == _ConflictAction.overwrite) {
                 await client.putFile(apiPath, file.bytes!);
               } else if (action == _ConflictAction.rename) {
-                final baseName = fileName.contains('.')
-                    ? fileName.substring(0, fileName.lastIndexOf('.'))
-                    : fileName;
-                final extension = fileName.contains('.')
-                    ? fileName.substring(fileName.lastIndexOf('.'))
-                    : '';
-                final timestamp = DateTime.now().millisecondsSinceEpoch;
-                final newName = '${baseName}_$timestamp$extension';
-                apiPath = '$dir$newName';
-                await client.createFile(apiPath, file.bytes!);
+                apiPath = await _createSuffixed(client, apiPath, file.bytes!);
               } else {
                 setState(() => _isUploading = false);
                 return;
@@ -322,6 +324,22 @@ class _InlineImagePickerState extends ConsumerState<InlineImagePicker> {
         SnackBar(content: Text('Upload failed: $e')),
       );
     }
+  }
+
+  /// Creates the file next to the taken [apiPath], with a timestamp suffix,
+  /// and returns the new path.
+  Future<String> _createSuffixed(
+    AssetServerClient client,
+    String apiPath,
+    Uint8List bytes,
+  ) async {
+    final dot = apiPath.lastIndexOf('.');
+    final cut = dot > apiPath.lastIndexOf('/') ? dot : apiPath.length;
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final newPath =
+        '${apiPath.substring(0, cut)}_$timestamp${apiPath.substring(cut)}';
+    await client.createFile(newPath, bytes);
+    return newPath;
   }
 
   Future<_ConflictAction?> _showConflictDialog(String filename) {

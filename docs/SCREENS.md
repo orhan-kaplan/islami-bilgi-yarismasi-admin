@@ -206,6 +206,8 @@ Yeni kitapta `book_order` seçili serideki kitap sayısının bir fazlasıdır. 
   ama modele işlenmez; kullanıcıya alanları düzeltip Save'e basması söylenir.
   (Eskiden validasyonsuz commit ediliyor, boş zorunlu alanlar diske gidiyordu.)
 
+**Inline görsel seçicide ad çakışması (`InlineImagePicker`):** Kayıtta görsel zaten varsa yeni dosya aynı yolun üzerine yazılır. Görseli olmayan kayıtta standart ad (`book_<id>`, `level_<id>`, `book_<id>_reward`) sunucuda zaten varsa (409), o yolu bir kitap, bölüm ya da ödül kullanmıyorsa sessizce üzerine yazılır. Kullanılıyorsa dosya `_<zaman damgası>` ekli yeni bir adla yüklenir; örneğin başka kitaba taşınan bir ödül eski dosya adını korur ve yeni ödül onun görselini ezmemelidir. Ünvanların `profile_image` referansları sayılmaz: ünvanlar ödül görsellerini bilerek paylaşır.
+
 **SelectedItem sealed class:**
 ```dart
 sealed class SelectedItem {}
